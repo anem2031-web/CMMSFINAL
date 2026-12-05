@@ -19,6 +19,7 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { localizeApiError } from "@/i18n/apiError";
 import { ReferenceSearchSelect, type ReferenceOption } from "@/components/tickets/ReferenceSearchSelect";
+import { TicketFileUploadQueue, type TicketFileUploadError, ticketUploadErrorText, ticketUploadText } from "@/lib/ticket-file-upload";
 
 type FileStatus = "pending" | "uploading" | "done" | "error";
 
@@ -30,6 +31,7 @@ type FileEntry = {
   url?: string;
   fileKey?: string; // ✅ المفتاح النظيف من السيرفر — يُستخدم للقراءة المباشرة من S3/iDrive
   error?: string;
+  uploadError?: TicketFileUploadError;
 };
 
 export default function CreateTicket({ linkedPmv2ItemId, onCreated, onCancel, onSavingChange }: { params?: unknown; linkedPmv2ItemId?: number; onCreated?: (ticketId: number) => void; onCancel?: () => void; onSavingChange?: (busy: boolean) => void } = {}) {
@@ -138,8 +140,20 @@ export default function CreateTicket({ linkedPmv2ItemId, onCreated, onCancel, on
   const [isDragging, setIsDragging] = useState(false);
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const uploadQueueRef = useRef<TicketFileUploadQueue | null>(null);
+  const uploadMountedRef = useRef(true);
+
+  useEffect(() => {
+    uploadMountedRef.current = true;
+    return () => {
+      uploadMountedRef.current = false;
+      uploadQueueRef.current?.dispose();
+      uploadQueueRef.current = null;
+    };
+  }, []);
 
   const at = (t as any).attachments || {};
+  const uploadLabels = ticketUploadText(language);
 
   const createMut = trpc.tickets.create.useMutation({
     onSuccess: (data) => {
@@ -150,67 +164,28 @@ export default function CreateTicket({ linkedPmv2ItemId, onCreated, onCancel, on
     onError: (err) => toast.error(localizeApiError(err.message)),
   });
 
-  const uploadFile = useCallback(async (entry: FileEntry) => {
-    setFileEntries(prev =>
-      prev.map(e => e.id === entry.id ? { ...e, status: "uploading", progress: 0 } : e)
-    );
-
-    try {
-      const formData = new FormData();
-      formData.append("file", entry.file);
-
-      // Use XMLHttpRequest for progress tracking
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", "/api/upload");
-
-        xhr.upload.onprogress = (event) => {
-          if (event.lengthComputable) {
-            const pct = Math.round((event.loaded / event.total) * 90); // 90% for upload
-            setFileEntries(prev =>
-              prev.map(e => e.id === entry.id ? { ...e, progress: pct } : e)
-            );
-          }
-        };
-
-        xhr.onload = () => {
-          if (xhr.status === 200) {
-            try {
-              const data = JSON.parse(xhr.responseText);
-              if (data.url) {
-                setFileEntries(prev =>
-                  prev.map(e => {
-                    if (e.id !== entry.id) return e;
-                    return { ...e, status: "done", progress: 100, url: data.url, fileKey: data.fileKey };
-                  })
-                );
-                // Set first image as beforePhotoUrl
-                if (entry.file.type.startsWith("image/")) {
-                  setForm(f => f.beforePhotoUrl ? f : { ...f, beforePhotoUrl: data.url });
-                }
-                resolve();
-              } else {
-                reject(new Error("No URL returned"));
-              }
-            } catch {
-              reject(new Error("Invalid response"));
-            }
-          } else {
-            reject(new Error(`Upload failed: ${xhr.status}`));
-          }
-        };
-
-        xhr.onerror = () => reject(new Error("Network error"));
-        xhr.send(formData);
-      });
-    } catch (err: any) {
-      setFileEntries(prev =>
-        prev.map(e => e.id === entry.id
-          ? { ...e, status: "error", progress: 0, error: err.message }
-          : e
-        )
-      );
-    }
+  const uploadFile = useCallback((entry: FileEntry) => {
+    if (!uploadMountedRef.current) return;
+    const queue = uploadQueueRef.current ??= new TicketFileUploadQueue();
+    if (queue.has(entry.id)) return;
+    setFileEntries(prev => prev.map(e => e.id === entry.id
+      ? { ...e, status: "pending", progress: 0, error: undefined, uploadError: undefined }
+      : e));
+    queue.enqueue(entry.id, entry.file, {
+      onStart: () => setFileEntries(prev => prev.map(e => e.id === entry.id
+        ? { ...e, status: "uploading", progress: 0 } : e)),
+      onProgress: progress => setFileEntries(prev => prev.map(e => e.id === entry.id
+        ? { ...e, progress } : e)),
+      onSuccess: data => {
+        setFileEntries(prev => prev.map(e => e.id === entry.id
+          ? { ...e, status: "done", progress: 100, url: data.url, fileKey: data.fileKey } : e));
+        if (entry.file.type.startsWith("image/")) {
+          setForm(f => f.beforePhotoUrl ? f : { ...f, beforePhotoUrl: data.url });
+        }
+      },
+      onError: error => setFileEntries(prev => prev.map(e => e.id === entry.id
+        ? { ...e, status: "error", progress: 0, uploadError: error } : e)),
+    });
   }, []);
 
   const addFiles = useCallback((files: FileList | File[]) => {
@@ -266,9 +241,9 @@ if (f.size > maxSize) {
 
     setFileEntries(prev => [...prev, ...newEntries]);
 
-    // Start uploading each file
+    // Queue uploads; only two file transfers run at the same time.
     newEntries.forEach(entry => uploadFile(entry));
-  }, [at, uploadFile]);
+  }, [at, fileEntries, t.workflow.ticket.maxTicketPhotos, uploadFile]);
 
   const handleRecordedVideo = (file: File) => {
     addFiles([file]);
@@ -303,6 +278,7 @@ if (f.size > maxSize) {
   };
 
   const removeEntry = (id: string) => {
+    uploadQueueRef.current?.cancel(id);
     setFileEntries(prev => {
       const removed = prev.find(e => e.id === id);
       const newList = prev.filter(e => e.id !== id);
@@ -315,10 +291,7 @@ if (f.size > maxSize) {
   };
 
   const retryEntry = (entry: FileEntry) => {
-    setFileEntries(prev =>
-      prev.map(e => e.id === entry.id ? { ...e, status: "pending", progress: 0, error: undefined } : e)
-    );
-    uploadFile({ ...entry, status: "pending", progress: 0, error: undefined });
+    uploadFile(entry);
   };
 
   const handleSubmit = () => {
@@ -588,14 +561,16 @@ if (f.size > maxSize) {
                           </div>
                         )}
                         {entry.status === "error" && (
-                          <p className="text-xs text-destructive mt-0.5">{entry.error || at.uploadFailed}</p>
+                          <p className="text-xs text-destructive mt-0.5">{entry.uploadError ? ticketUploadErrorText(entry.uploadError, language) : entry.error || at.uploadFailed}</p>
                         )}
                       </div>
 
                       {/* Status icon */}
                       <div className="shrink-0 flex items-center gap-1">
                         {entry.status === "uploading" || entry.status === "pending" ? (
-                          <span className="text-xs text-muted-foreground">{entry.progress}%</span>
+                          <span className="max-w-40 text-start text-xs text-muted-foreground" role="status">
+                            {entry.status === "pending" ? uploadLabels.queued : entry.progress >= 90 ? uploadLabels.processing : `${entry.progress}%`}
+                          </span>
                         ) : entry.status === "done" ? (
                           <CheckCircle2 className="w-5 h-5 text-emerald-500" />
                         ) : entry.status === "error" ? (

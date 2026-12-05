@@ -9,6 +9,13 @@ import {
   HeadObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { Agent as HttpsAgent } from "node:https";
+import { Agent as HttpAgent } from "node:http";
+import type { Readable } from "node:stream";
+import {
+  createTransferScope, storageTransferConfig, storageReadPool, storageWritePool,
+  storageTransferLog,
+} from "./storage-transfer";
 
 const S3_ENDPOINT   = process.env.S3_ENDPOINT   || "https://s3.eu-central-1.idrivee2.com";
 const S3_REGION     = process.env.S3_REGION      || "eu-central-1";
@@ -16,7 +23,7 @@ const S3_ACCESS_KEY = process.env.S3_ACCESS_KEY  || "";
 const S3_SECRET_KEY = process.env.S3_SECRET_KEY  || "";
 const S3_BUCKET     = process.env.S3_BUCKET      || "cmms-uploads";
 
-const s3 = new S3Client({
+const clientOptions = {
   endpoint: S3_ENDPOINT,
   region: S3_REGION,
   credentials: {
@@ -24,7 +31,24 @@ const s3 = new S3Client({
     secretAccessKey: S3_SECRET_KEY,
   },
   forcePathStyle: true,
-});
+  // The SDK owns transient retries. The operation AbortSignal bounds all attempts.
+  maxAttempts: 2,
+  retryMode: "standard" as const,
+};
+function storageClient(maxSockets: number) {
+  return new S3Client({
+    ...clientOptions,
+    requestHandler: {
+      connectionTimeout: storageTransferConfig.connectionTimeoutMs,
+      requestTimeout: storageTransferConfig.videoUploadTimeoutMs,
+      throwOnRequestTimeout: true,
+      httpsAgent: new HttpsAgent({ keepAlive: true, maxSockets, maxFreeSockets: maxSockets }),
+      httpAgent: new HttpAgent({ keepAlive: true, maxSockets, maxFreeSockets: maxSockets }),
+    },
+  });
+}
+const s3 = storageClient(storageTransferConfig.writeConcurrency);
+const readS3 = storageClient(storageTransferConfig.readConcurrency);
 
 /**
  * فحص صحّة التخزين عند إقلاع السيرفر.
@@ -89,20 +113,38 @@ function normalizeKey(relKey: string): string {
 export async function storagePut(
   relKey: string,
   data: Buffer | Uint8Array | string,
-  contentType = "application/octet-stream"
+  contentType = "application/octet-stream",
+  options: { signal?: AbortSignal; timeoutMs?: number } = {}
 ): Promise<{ key: string; url: string }> {
   const key = normalizeKey(relKey);
   const body = typeof data === "string" ? Buffer.from(data) : data;
 
-  await s3.send(
+  const scope = createTransferScope(options.timeoutMs ?? storageTransferConfig.uploadTimeoutMs, options.signal);
+  const started = Date.now();
+  let lease: Awaited<ReturnType<typeof storageWritePool.acquire>> | undefined;
+  let outcome = "success";
+  try {
+    lease = await storageWritePool.acquire(scope.signal);
+    scope.signal.throwIfAborted();
+    await s3.send(
     new PutObjectCommand({
       Bucket: S3_BUCKET,
       Key: key,
       Body: body as Buffer,
       ContentType: contentType,
       ACL: "private",
-    })
-  );
+    }), { abortSignal: scope.signal }
+    );
+    scope.signal.throwIfAborted();
+  } catch (error: any) {
+    const failure = scope.signal.aborted ? scope.signal.reason : error;
+    outcome = failure?.code ?? failure?.name ?? "failure";
+    throw failure;
+  } finally {
+    lease?.release();
+    scope.dispose();
+    storageTransferLog("write", started, lease?.waitMs ?? Date.now() - started, outcome, storageWritePool);
+  }
 
   const url = `/api/media?key=${encodeURIComponent(key)}`;
   return { key, url };
@@ -122,12 +164,45 @@ export async function storageGet(relKey: string): Promise<{ key: string; url: st
   }
 }
 
-export async function storageGetStream(relKey: string, options: { signal?: AbortSignal } = {}): Promise<{ stream: NodeJS.ReadableStream; contentType: string }> {
+export async function storageGetStream(relKey: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ stream: NodeJS.ReadableStream; contentType: string }> {
   const key = normalizeKey(relKey);
-  const response = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }), options.signal ? { abortSignal: options.signal } : {});
-  const stream = response.Body as NodeJS.ReadableStream;
-  const contentType = response.ContentType || "application/octet-stream";
-  return { stream, contentType };
+  const scope = createTransferScope(options.timeoutMs ?? storageTransferConfig.readTimeoutMs, options.signal);
+  const started = Date.now();
+  let lease: Awaited<ReturnType<typeof storageReadPool.acquire>> | undefined;
+  let body: Readable | undefined;
+  let finished = false;
+  const finish = (error?: any) => {
+    if (finished) return;
+    finished = true;
+    scope.signal.removeEventListener("abort", onAbort);
+    scope.dispose();
+    lease?.release();
+    const failure = scope.signal.aborted ? scope.signal.reason : error;
+    storageTransferLog("read", started, lease?.waitMs ?? Date.now() - started,
+      failure ? failure.code ?? failure.name ?? "failure" : "success", storageReadPool);
+  };
+  const onAbort = () => body?.destroy(scope.signal.reason instanceof Error ? scope.signal.reason : new Error("Storage read cancelled"));
+  try {
+    lease = await storageReadPool.acquire(scope.signal);
+    scope.signal.throwIfAborted();
+    const response = await readS3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }), { abortSignal: scope.signal });
+    body = response.Body as Readable | undefined;
+    if (!body || typeof body.destroy !== "function") throw new Error("Storage response has no readable body");
+    // A GetObject promise resolves at HEADERS, not at the end of its body. Keep
+    // the lease and deadline alive until the body ends or is destroyed.
+    body.once("end", () => finish());
+    body.once("close", () => finish());
+    body.once("error", (error) => { body?.destroy(); finish(error); });
+    scope.signal.addEventListener("abort", onAbort, { once: true });
+    if (scope.signal.aborted) onAbort();
+    scope.signal.throwIfAborted();
+    if (body.readableEnded || body.destroyed) finish();
+    return { stream: body, contentType: response.ContentType || "application/octet-stream" };
+  } catch (error) {
+    body?.destroy();
+    finish(error);
+    throw scope.signal.aborted ? scope.signal.reason : error;
+  }
 }
 
 /**

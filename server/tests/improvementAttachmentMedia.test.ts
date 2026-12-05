@@ -1,17 +1,29 @@
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
+import { Readable } from "node:stream";
 import { getTableColumns, getTableName, isTable } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
-import ts from "typescript";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../../drizzle/schema";
 import { assertMediaAccess } from "../_core/authz/media-access";
 import { router } from "../_core/trpc";
 import { attachmentsRouter } from "../routers/uploads/attachments.router";
+import { loadMediaHandler, mediaRequest, MediaResponse } from "./helpers/storage-media-fixture";
 
 const spies = vi.hoisted(() => ({
   db: vi.fn(), idea: vi.fn(), createAttachment: vi.fn(), getAttachments: vi.fn(), audit: vi.fn(),
 }));
+// Isolate unrelated module initialization as well as database calls. In
+// particular, do not read .env or provide a usable database URL for this suite.
+vi.mock("../_core/config", () => ({ env: {
+  DATABASE_URL: "", DATABASE_SSL_MODE: "verify", NODE_ENV: "test",
+  JWT_SECRET: "isolated-improvement-media-test-secret",
+  OAUTH_SERVER_URL: "", OWNER_OPEN_ID: "",
+} }));
+vi.mock("../_core/env", () => ({ ENV: {
+  appId: "isolated", cookieSecret: "isolated-improvement-media-test-secret",
+  databaseUrl: "", databaseSslMode: "verify", oAuthServerUrl: "", ownerOpenId: "",
+  isProduction: false, forgeApiUrl: "", forgeApiKey: "", deepSeekApiUrl: "",
+  deepSeekApiKey: "", anthropicApiKey: "",
+} }));
 vi.mock("../_core/db", () => ({
   getDb: spies.db,
   createAttachment: spies.createAttachment,
@@ -52,38 +64,20 @@ const metadata = Object.values(schema).filter(isTable).flatMap(table =>
   })),
 );
 
-const index = ts.createSourceFile("index.ts", readFileSync("server/_core/index.ts", "utf8"), ts.ScriptTarget.Latest, true);
-let mediaHandler = "";
-function findMediaHandler(node: ts.Node) {
-  if (ts.isCallExpression(node) && node.expression.getText(index) === "app.get"
-    && (node.arguments[0] as ts.StringLiteral)?.text === "/api/media") {
-    mediaHandler = node.arguments[1].getText(index);
-  }
-  ts.forEachChild(node, findMediaHandler);
-}
-findMediaHandler(index);
-
 async function requestMedia(user: typeof owner | null, fileKey = key) {
-  const pipe = vi.fn();
-  const storage = vi.fn(async () => ({ stream: { pipe }, contentType: "image/webp" }));
-  const headers: Record<string, string> = {};
-  const status = vi.fn();
-  const json = vi.fn();
-  const response = {
-    setHeader: (name: string, value: string) => { headers[name] = value; },
-    status: (value: number) => { status(value); return { json }; },
-  };
-  const handler = vm.runInNewContext(ts.transpileModule(`(${mediaHandler})`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText, {
+  const storage = vi.fn(async () => ({ stream: Readable.from([Buffer.from("idea preview")]), contentType: "image/webp" }));
+  const response = new MediaResponse();
+  const status = vi.spyOn(response, "status");
+  const json = vi.spyOn(response, "json");
+  const handler = loadMediaHandler({
     sdk: { authenticateRequest: async () => { if (!user) throw new Error("fixture logged out"); return user; } },
     assertMediaAccess,
     storageGetStream: storage,
     isSessionAuthenticationError: (error: Error) => error.message === "fixture logged out",
     console: { error: () => {} }, encodeURIComponent,
   });
-  await handler({ query: { key: fileKey } }, response);
-  return { pipe, storage, headers, status, json };
+  await handler(mediaRequest({ key: fileKey }), response);
+  return { storage, headers: response.headers, status, json, body: response.body };
 }
 
 function attachmentInput(entityId = idea.id, fileKey = key) {
@@ -120,8 +114,8 @@ describe("Improvement image preview and attachment save through the actual guard
   it("streams an authenticated author's newly uploaded preview before the idea is linked", async () => {
     const response = await requestMedia(owner);
     expect(response.status).not.toHaveBeenCalled();
-    expect(response.storage).toHaveBeenCalledWith(key);
-    expect(response.pipe).toHaveBeenCalledOnce();
+    expect(response.storage).toHaveBeenCalledWith(key, { signal: expect.any(AbortSignal) });
+    expect(response.body).toBe("idea preview");
     expect(response.headers["Content-Type"]).toBe("image/webp");
     expect(response.headers["Cache-Control"]).toContain("private, no-store");
   });
@@ -135,7 +129,7 @@ describe("Improvement image preview and attachment save through the actual guard
     await expect(caller().list({ entityType: "improvement_idea", entityId: idea.id })).resolves.toHaveLength(1);
     const response = await requestMedia(owner);
     expect(response.status).not.toHaveBeenCalled();
-    expect(response.storage).toHaveBeenCalledWith(key);
+    expect(response.storage).toHaveBeenCalledWith(key, { signal: expect.any(AbortSignal) });
   });
 
   it.each(["maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "senior_management", "executive_director"])(
@@ -148,7 +142,7 @@ describe("Improvement image preview and attachment save through the actual guard
       await expect(caller(reviewer).list({ entityType: "improvement_idea", entityId: idea.id })).resolves.toHaveLength(1);
       const linked = await requestMedia(reviewer);
       expect(linked.status).not.toHaveBeenCalled();
-      expect(linked.storage).toHaveBeenCalledWith(key);
+      expect(linked.storage).toHaveBeenCalledWith(key, { signal: expect.any(AbortSignal) });
     },
   );
 

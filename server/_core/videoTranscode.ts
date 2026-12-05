@@ -15,16 +15,36 @@ ffmpeg.setFfmpegPath(ffmpegPath.path);
  *
  * هذا بالضبط نفس مبدأ إعادة الترميز التي تطبّقها واتساب على الفيديوهات المُرسلة.
  */
-export async function transcodeVideoToCompatibleMp4(inputBuffer: Buffer): Promise<Buffer> {
+export async function transcodeVideoToCompatibleMp4(inputBuffer: Buffer, options: { signal?: AbortSignal } = {}): Promise<Buffer> {
   const tmpDir = os.tmpdir();
   const inputPath = path.join(tmpDir, `in-${randomUUID()}`);
   const outputPath = path.join(tmpDir, `out-${randomUUID()}.mp4`);
-
-  await fs.writeFile(inputPath, inputBuffer);
+  const cleanupFiles = async () => {
+    await fs.unlink(inputPath).catch(() => {});
+    await fs.unlink(outputPath).catch(() => {});
+  };
 
   try {
+    options.signal?.throwIfAborted();
+    await fs.writeFile(inputPath, inputBuffer, { signal: options.signal });
+    options.signal?.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
-      ffmpeg(inputPath)
+      const signal = options.signal;
+      let settled = false;
+      let command: ReturnType<typeof ffmpeg>;
+      const finish = (error?: unknown) => {
+        if (settled) { if (signal?.aborted) void cleanupFiles(); return; }
+        settled = true;
+        signal?.removeEventListener("abort", onAbort);
+        if (error) reject(error); else resolve();
+      };
+      const onAbort = () => {
+        // If the child has started, kill it now. If it is still spawning, the
+        // start listener below kills it before it can continue processing.
+        try { command?.kill("SIGKILL"); } catch { /* The child may already have exited. */ }
+        if (!settled) finish(signal?.reason ?? new Error("Video processing cancelled"));
+      };
+      command = ffmpeg(inputPath)
         .videoCodec("libx264")
         .audioCodec("aac")
         .outputOptions([
@@ -35,15 +55,20 @@ export async function transcodeVideoToCompatibleMp4(inputBuffer: Buffer): Promis
           "-preset veryfast",
           "-crf 26", // جودة جيدة بحجم صغير نسبياً (قريب من فلسفة ضغط واتساب)
         ])
-        .on("end", () => resolve())
-        .on("error", (err) => reject(err))
-        .save(outputPath);
+        .on("start", () => { if (signal?.aborted) onAbort(); })
+        .on("end", () => finish(signal?.aborted ? signal.reason : undefined))
+        .on("error", (err) => finish(signal?.aborted ? signal.reason : err));
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) {
+        finish(signal.reason);
+        return;
+      }
+      command.save(outputPath);
     });
-
-    return await fs.readFile(outputPath);
+    options.signal?.throwIfAborted();
+    return await fs.readFile(outputPath, { signal: options.signal });
   } finally {
     // تنظيف الملفات المؤقتة دائماً حتى لو فشل التحويل
-    await fs.unlink(inputPath).catch(() => {});
-    await fs.unlink(outputPath).catch(() => {});
+    await cleanupFiles();
   }
 }

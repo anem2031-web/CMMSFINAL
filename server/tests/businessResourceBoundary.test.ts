@@ -14,6 +14,7 @@ import * as schema from "../../drizzle/schema";
 import { getTableName } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { Readable } from "node:stream";
+import { createTransferScope, storageWritePool, storageTransferConfig, storageTransferLog } from "../_core/storage-transfer";
 
 const spies = vi.hoisted(() => ({ db: vi.fn(), visible: vi.fn() }));
 vi.mock("../_core/db", () => ({ getDb: spies.db }));
@@ -142,6 +143,7 @@ describe("Private storage commands, without a storage connection", () => {
     const node = source.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === name)!;
     return vm.runInNewContext(ts.transpileModule(`(${node.getText(source).replace(/^export\s+/, "")})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
       Buffer, encodeURIComponent, normalizeKey: (key: string) => key, S3_BUCKET: "fixture", PutObjectCommand: command,
+      createTransferScope, storageWritePool, storageTransferConfig, storageTransferLog,
       HeadObjectCommand: command, CopyObjectCommand: command, DeleteObjectCommand: command, ...scope,
     });
   }

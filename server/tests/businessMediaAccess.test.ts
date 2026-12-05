@@ -1,10 +1,9 @@
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
-import ts from "typescript";
+import { Readable } from "node:stream";
 import { TRPCError } from "@trpc/server";
 import { describe, expect, it, vi } from "vitest";
 import { assertMediaAccess, assertMediaInputAccess, mediaKeyFromValue, normalizeMediaKey } from "../_core/authz/media-access";
 import { BUSINESS_GUARDED_ROLES } from "../../shared/business-role-policy";
+import { loadMediaHandler, mediaRequest, MediaResponse } from "./helpers/storage-media-fixture";
 
 const actor = (role = "accountant", id = 3, isActive = 1) => ({ id, role, isActive });
 const privateKey = "cmms/uploads/old-private.png";
@@ -59,23 +58,17 @@ describe("Parent-authorized media reads", () => {
 });
 
 describe("Actual media HTTP handler", () => {
-  const source = ts.createSourceFile("index.ts", readFileSync("server/_core/index.ts", "utf8"), ts.ScriptTarget.Latest, true);
-  let handler = "";
-  function visit(node: ts.Node) {
-    if (ts.isCallExpression(node) && node.expression.getText(source) === "app.get" && (node.arguments[0] as ts.StringLiteral)?.text === "/api/media") handler = node.arguments[1].getText(source);
-    ts.forEachChild(node, visit);
-  } visit(source);
   async function run(user: ReturnType<typeof actor> | null, allowed: boolean) {
-    const storage = vi.fn(async () => ({ stream: { pipe: vi.fn() }, contentType: "image/png" }));
-    const headers: Record<string, string> = {}, json = vi.fn(), status = vi.fn();
-    const res = { setHeader: (key: string, value: string) => { headers[key] = value; }, status: (code: number) => { status(code); return { json }; } };
-    const fn = vm.runInNewContext(ts.transpileModule(`(${handler})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
+    const storage = vi.fn(async () => ({ stream: Readable.from([Buffer.from("authorized image")]), contentType: "image/png" }));
+    const res = new MediaResponse();
+    const status = vi.spyOn(res, "status");
+    const fn = loadMediaHandler({
       sdk: { authenticateRequest: async () => { if (!user) throw Error("fixture logged out"); return user; } },
       assertMediaAccess: async (u: any, key: string) => { if (!allowed) throw new TRPCError({ code: "FORBIDDEN" }); return key; },
       storageGetStream: storage, isSessionAuthenticationError: (error: Error) => error.message === "fixture logged out", console: { error: () => {} }, encodeURIComponent,
     });
-    await fn({ query: { key: privateKey } }, res);
-    return { storage, headers, status };
+    await fn(mediaRequest({ key: privateKey }), res);
+    return { storage, headers: res.headers, status, body: res.body };
   }
   it("returns 401 after logout and 403 for a forbidden parent, before a storage read", async () => {
     const logout = await run(null, false); expect(logout.status).toHaveBeenCalledWith(401); expect(logout.storage).not.toHaveBeenCalled();
@@ -83,7 +76,8 @@ describe("Actual media HTTP handler", () => {
   });
   it("retains an authorized image and prevents new public/browser caching", async () => {
     const result = await run(actor(), true);
-    expect(result.storage).toHaveBeenCalledWith(privateKey);
+    expect(result.storage).toHaveBeenCalledWith(privateKey, { signal: expect.any(AbortSignal) });
+    expect(result.body).toBe("authorized image");
     expect(result.headers["Cache-Control"]).toContain("private, no-store"); expect(result.headers.Vary).toBe("Cookie");
   });
 });

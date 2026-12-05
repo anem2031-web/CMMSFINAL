@@ -14,7 +14,9 @@ import { RedisStore } from "rate-limit-redis";
 import IORedis from "ioredis";
 import { createHash } from "crypto";
 import multer from "multer";
+import { pipeline } from "node:stream/promises";
 import { storagePut, storageGetStream, storagePresignedPut, checkStorageHealth } from "./storage";
+import { awaitAbortable, createResponseTransfer, storageFailureResponse, storageTransferConfig } from "./storage-transfer";
 import { nanoid } from "nanoid";
 import { observerHttpAllowed } from "../../shared/observer-policy";
 import { technicianHttpAllowed } from "../../shared/technician-policy";
@@ -407,23 +409,16 @@ async function startServer() {
     });
   };
 
-  // رفع لـ S3 مع محاولة ثانية — أخطاء الشبكة العابرة نحو iDrive e2 كانت تُترجم
-  // لـ 500 "Upload failed" متقطع بلا سبب ظاهر للمستخدم.
-  const storagePutWithRetry = async (key: string, buffer: Buffer, mime: string) => {
-    try {
-      return await storagePut(key, buffer, mime);
-    } catch (firstError: any) {
-      console.warn("[Upload] فشلت المحاولة الأولى للرفع للتخزين، إعادة المحاولة:", firstError?.message);
-      await new Promise(resolve => setTimeout(resolve, 700));
-      return storagePut(key, buffer, mime);
-    }
-  };
+  // Storage's SDK retries transient failures within the SAME operation deadline.
+  // Do not add another retry loop here (or retry ticket creation).
 
   // MEDIA PROXY: serves images from iDrive e2 through the server
   // ============================================================
   // Same-origin <img> requests include the session cookie. Resolve the file's
   // actual parent before opening storage; a known key is not authorization.
   app.get("/api/media", async (req: any, res: any) => {
+    const transfer = createResponseTransfer(res, storageTransferConfig.readTimeoutMs);
+    let stream: NodeJS.ReadableStream | undefined;
     try {
       const key = req.query.key as string;
       // Reject empty or missing keys
@@ -441,8 +436,7 @@ async function startServer() {
       }
       const user = await sdk.authenticateRequest(req);
       await assertMediaAccess(user, normalizedKey);
-      const { stream, contentType } = await storageGetStream(normalizedKey);
-      res.setHeader("Content-Type", contentType || "application/octet-stream");
+      transfer.signal.throwIfAborted();
       res.setHeader("Cache-Control", "private, no-store, max-age=0");
       res.setHeader("Vary", "Cookie");
       res.setHeader("X-Content-Type-Options", "nosniff");
@@ -468,12 +462,25 @@ async function startServer() {
           `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`
         );
       }
-      (stream as any).pipe(res);
+      const file = await storageGetStream(normalizedKey, { signal: transfer.signal });
+      stream = file.stream;
+      transfer.signal.throwIfAborted();
+      res.setHeader("Content-Type", file.contentType || "application/octet-stream");
+      await pipeline(stream as any, res, { signal: transfer.signal });
     } catch (error: any) {
-      console.error("Media proxy error:", error);
-      const status = isSessionAuthenticationError(error) ? 401 : error?.code === "FORBIDDEN" ? 403 : error?.code === "INTERNAL_SERVER_ERROR" ? 503 : 404;
+      const failure = transfer.signal.aborted ? transfer.signal.reason : error;
+      if (res.destroyed || res.headersSent) {
+        if (!res.destroyed) res.destroy();
+        return;
+      }
+      const storageFailure = storageFailureResponse(failure);
+      const status = isSessionAuthenticationError(failure) ? 401 : failure?.code === "FORBIDDEN" ? 403 : storageFailure?.status ?? (failure?.code === "INTERNAL_SERVER_ERROR" ? 503 : 404);
+      console.error("[Media] transfer failed", { status, code: storageFailure?.code ?? failure?.code ?? failure?.name });
       res.setHeader("Cache-Control", "private, no-store, max-age=0");
-      res.status(status).json({ error: status === 401 ? "يجب تسجيل الدخول لفتح الملف" : "الملف غير متاح لحسابك" });
+      res.status(status).json(storageFailure ? { error: storageFailure.error, code: storageFailure.code } : { error: status === 401 ? "يجب تسجيل الدخول لفتح الملف" : "الملف غير متاح لحسابك" });
+    } finally {
+      (stream as any)?.destroy?.();
+      transfer.dispose();
     }
   });
 
@@ -505,6 +512,8 @@ async function startServer() {
   });
 
   app.post("/api/upload", requireAuthMiddleware, uploadSingleFile, async (req: any, res: any) => {
+    const timeoutMs = req.file?.mimetype?.startsWith("video/") ? storageTransferConfig.videoUploadTimeoutMs : storageTransferConfig.uploadTimeoutMs;
+    const transfer = createResponseTransfer(res, timeoutMs);
     try {
       if (!req.file) return res.status(400).json({ error: "No file provided" });
       if (!req.file.size) return res.status(400).json({ error: "الملف وصل فارغًا (0 بايت) — أعد المحاولة" });
@@ -512,6 +521,7 @@ async function startServer() {
       const looksLikeImage = /\.(jpe?g|png|webp|gif|heic|heif|bmp|tiff?)$/i.test(originalName);
       const isImage = req.file.mimetype.startsWith("image/") || looksLikeImage;
       const isVideo = req.file.mimetype.startsWith("video/");
+      transfer.signal.throwIfAborted();
       let fileBuffer = req.file.buffer;
       let mimeType = req.file.mimetype;
       let ext = originalName.split(".").pop() || "bin";
@@ -519,16 +529,18 @@ async function startServer() {
       // تحويل الصور إلى WebP مع تقليص الأبعاد لتسريع الرفع
       if (isImage) {
         try {
-          fileBuffer = await sharp(req.file.buffer)
+          const image = sharp(req.file.buffer)
+            .timeout({ seconds: Math.max(1, Math.ceil(timeoutMs / 1_000)) })
             // Normalize EXIF Orientation first so mobile photos keep the same
             // visual direction they had when captured/selected by the user.
             .rotate()
             .resize(1920, 1920, { fit: "inside", withoutEnlargement: true })
-            .webp({ quality: 75, effort: 2 })
-            .toBuffer();
+            .webp({ quality: 75, effort: 2 });
+          fileBuffer = await awaitAbortable(transfer.signal, () => image.toBuffer(), () => { image.destroy(); });
           mimeType = "image/webp";
           ext = "webp";
         } catch (imageError: any) {
+          transfer.signal.throwIfAborted();
           // النسخ الجاهزة من sharp لا تفك ترميز HEIC/HEIF (صور آيفون الافتراضية)،
           // وكان هذا يُرجع 500 "Upload failed" لبعض الصور دون غيرها.
           console.error("[Upload] فشلت معالجة الصورة:", imageError?.message);
@@ -549,22 +561,30 @@ async function startServer() {
       // التي ترفض ملفات الفيديو غير المطابقة تماماً للمعيار (بعكس Chrome المتساهل)
       if (isVideo) {
         try {
-          fileBuffer = await transcodeVideoToCompatibleMp4(req.file.buffer);
+          fileBuffer = await transcodeVideoToCompatibleMp4(req.file.buffer, { signal: transfer.signal });
           mimeType = "video/mp4";
           ext = "mp4";
         } catch (transcodeError: any) {
+          transfer.signal.throwIfAborted();
           console.error("[Video Transcode] فشل التحويل، سيتم رفع الملف الأصلي كما هو:", transcodeError.message);
           // في حال فشل التحويل لأي سبب، نرفع الملف الأصلي بدل إيقاف العملية بالكامل
         }
       }
+      transfer.signal.throwIfAborted();
       const fileKey = `cmms/uploads/u-${req.authenticatedUser.id}/${Date.now()}-${nanoid(8)}.${ext}`;
-      await storagePutWithRetry(fileKey, fileBuffer, mimeType);
+      await storagePut(fileKey, fileBuffer, mimeType, { signal: transfer.signal, timeoutMs });
+      transfer.signal.throwIfAborted();
       // Always return proxy URL so images load reliably regardless of bucket ACL or CORS
       const proxyUrl = `/api/media?key=${encodeURIComponent(fileKey)}`;
       res.json({ url: proxyUrl, fileKey });
     } catch (error: any) {
-      console.error("Upload error:", error?.name, error?.message, error?.$metadata?.httpStatusCode);
-      res.status(500).json({ error: "تعذّر حفظ الملف في التخزين — أعد المحاولة بعد لحظات" });
+      const failure = transfer.signal.aborted ? transfer.signal.reason : error;
+      if (res.destroyed || res.headersSent) return;
+      const detail = storageFailureResponse(failure);
+      console.error("[Upload] failed", { code: detail?.code ?? failure?.name, status: detail?.status ?? 500 });
+      res.status(detail?.status ?? 500).json({ error: detail?.error ?? "تعذّر حفظ الملف في التخزين — أعد المحاولة بعد لحظات", code: detail?.code ?? "UPLOAD_FAILED" });
+    } finally {
+      transfer.dispose();
     }
   });
 
