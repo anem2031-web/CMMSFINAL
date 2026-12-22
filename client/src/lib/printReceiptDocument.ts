@@ -18,9 +18,9 @@ const fmtMoney = (v: any, language: SupportedLanguage) => {
   const n = parseFloat(String(v ?? ""));
   return isNaN(n) ? "—" : n.toLocaleString(localeFor(language), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
-const fmtQty = (v: any, language: SupportedLanguage) => {
+const fmtQty = (v: unknown, language: SupportedLanguage, maximumFractionDigits = 3) => {
   const n = parseFloat(String(v ?? ""));
-  return isNaN(n) ? "—" : n.toLocaleString(localeFor(language), { maximumFractionDigits: 3 });
+  return isNaN(n) ? "—" : n.toLocaleString(localeFor(language), { maximumFractionDigits });
 };
 const esc = (s: any) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -51,8 +51,10 @@ export async function buildReceiptHtml(receipt: any, language: SupportedLanguage
   <td class="item-name">${esc(i.itemName)}${i.supplierName ? `<div class="src">${p("اسم المورد")} — ${esc(i.supplierName)}</div>` : ""}<div class="src">${sourceBadge(i)}</div></td>
   <td class="mono">${esc(i.internalCode || "—")}</td>
   <td class="mono barcode-cell">${esc(i.manufacturerBarcode || "—")}</td>
-  <td>${fmtQty(i.receivedQuantity, language)} ${esc(i.unit || "")}</td>
+  <td class="qty"><bdi>${fmtQty(i.receivedQuantity, language)}</bdi> ${esc(i.purchaseUnit || i.unit || "")}</td>
   <td>${fmtMoney(i.unitCost, language)}</td>
+  <td class="qty"><bdi>${fmtQty(i.stockEntry?.factor, language, 4)}</bdi></td>
+  <td class="qty stock-qty">${i.stockEntry ? `<bdi>${fmtQty(i.stockEntry.quantity, language)}</bdi> ${esc(i.stockEntry.unit || "")}` : "—"}</td>
   <td>${fmtMoney(i.taxAmount, language)}</td>
   <td class="mono">${fmtMoney(i.lineTotal, language)}</td>
 </tr>`).join("");
@@ -77,12 +79,18 @@ body{font-family:'Cairo',Arial,sans-serif;background:#fff;color:#1a1a1a;padding:
 .field-label{font-size:10px;color:#777}
 .field-value{font-size:12px;font-weight:600;color:#111}
 table{width:100%;border-collapse:collapse;font-size:11px}
-th{background:#f0fdf4;color:#14532d;font-weight:700;padding:6px 6px;border:1px solid #d1e7d8;text-align:start}
-td{padding:6px 6px;border:1px solid #e5e7eb;vertical-align:top}
-.item-name{font-weight:600;min-width:130px}
+th{background:#f0fdf4;color:#14532d;font-weight:700;padding:6px 4px;border:1px solid #d1e7d8;text-align:start}
+td{padding:6px 4px;border:1px solid #e5e7eb;vertical-align:top;overflow-wrap:anywhere}
+tr{break-inside:avoid}
+.item-name{font-weight:600;width:21%}
+.item-name+.mono{font-size:10px}
+.qty{text-align:center;font-variant-numeric:tabular-nums}
+.qty bdi{display:inline-block}
+.stock-qty{font-weight:700;color:#14532d;background:#f0fdf4}
 .src{font-size:9px;color:#888;font-weight:400;margin-top:2px}
 .mono{font-family:monospace;direction:ltr;text-align:start}
-.barcode-cell{font-size:12px;font-weight:700}
+.barcode-cell{font-size:10px;font-weight:700;width:15%}
+td:last-child{min-width:9ch}
 .totals{margin-top:10px;margin-inline-start:auto;width:260px;font-size:12px}
 .totals .t-row{display:flex;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #eee}
 .totals .t-grand{background:#f0fdf4;font-weight:700;color:#14532d;border-bottom:2px solid #14532d}
@@ -91,7 +99,7 @@ td{padding:6px 6px;border:1px solid #e5e7eb;vertical-align:top}
 .sig-box{border-top:1px solid #bbb;padding-top:8px;text-align:center;font-size:11px;color:#555}
 .footer{margin-top:20px;border-top:1px solid #eee;padding-top:8px;display:flex;justify-content:space-between;font-size:10px;color:#aaa}
 .print-count{font-size:11px;color:#888;background:#f4f6fa;border:1px solid #dde3ea;border-radius:20px;padding:2px 12px}
-@media print{@page{size:A4;margin:9mm}}
+@media print{@page{size:A4;margin:9mm}body{padding:0}}
 </style></head>
 <body>
 <div class="header">
@@ -134,8 +142,10 @@ ${qrDataUrl ? `<div class="qr-row">
       <th>${p("اسم الصنف")}</th>
       <th>${p("الكود الداخلي")}</th>
       <th>${p("باركود المصنع")}</th>
-      <th>${p("الكمية")}</th>
-      <th>${p("سعر الوحدة")}</th>
+      <th class="qty">${p("الكمية قبل التحويل")}</th>
+      <th>${p("سعر وحدة الشراء")}</th>
+      <th class="qty">${p("معامل التحويل")}</th>
+      <th class="qty">${p("الكمية بعد التحويل")}</th>
       <th>${p("الضريبة")}</th>
       <th>${p("الإجمالي")}</th>
     </tr></thead>

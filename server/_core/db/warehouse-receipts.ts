@@ -47,6 +47,8 @@ import { ENV } from '../env';
 
 
 import { receiptDetail } from "./receipt-line-suppliers";
+import { receiptPrintQuantities } from "./receipt-print-quantities";
+import { readScopeChunks } from "../authz/read-batch";
 import { getDb } from "./client";
 import { getInventoryItemById, getUserById } from "./deletes";
 import { calculateMovementTotal, normalizeInventoryQuantity } from "../inventory-costing";
@@ -598,6 +600,30 @@ export async function getWarehouseReceiptForPrint(id: number) {
     .where(eq(warehouseReceiptItems.receiptId, id))
     .orderBy(asc(warehouseReceiptItems.id));
 
+  const inventoryIds = itemRows.flatMap(({ item }) => item.inventoryId == null ? [] : [item.inventoryId]);
+  const inbound = await readScopeChunks(inventoryIds, ids => db.select({
+    inventoryId: inventoryTransactions.inventoryId,
+    purchaseOrderItemId: inventoryTransactions.purchaseOrderItemId,
+    lotId: inventoryTransactions.lotId,
+    quantity: inventoryTransactions.quantity,
+    unitSnapshot: inventoryTransactions.unitSnapshot,
+    receiptItemId: inventoryLots.receiptItemId,
+    issueUnit: inventoryLots.issueUnit,
+    conversionFactor: inventoryLots.conversionFactor,
+    originalQuantity: inventoryLots.originalQuantity,
+  }).from(inventoryTransactions)
+    .leftJoin(inventoryLots, and(
+      eq(inventoryLots.id, inventoryTransactions.lotId),
+      eq(inventoryLots.receiptId, id),
+      eq(inventoryLots.sourceType, "receipt"),
+    )).where(and(
+      eq(inventoryTransactions.receiptId, id),
+      eq(inventoryTransactions.transactionType, "purchase"),
+      eq(inventoryTransactions.type, "in"),
+      inArray(inventoryTransactions.inventoryId, ids),
+    )));
+  const converted = receiptPrintQuantities(itemRows.map(r => r.item), inbound);
+
   return receiptDetail({
     ...receipt,
     receivedByName: receivedByName ?? null,
@@ -607,6 +633,7 @@ export async function getWarehouseReceiptForPrint(id: number) {
       internalCode:        r.internalCode ?? null,
       manufacturerBarcode: r.manufacturerBarcode ?? null,
       unit:                r.item.purchaseUnit || r.currentUnit || "",
+      stockEntry:          converted(r.item, r.currentUnit),
     })));
 }
 
