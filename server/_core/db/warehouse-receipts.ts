@@ -46,6 +46,7 @@ import {
 import { ENV } from '../env';
 
 
+import { receiptDetail } from "./receipt-line-suppliers";
 import { getDb } from "./client";
 import { getInventoryItemById, getUserById } from "./deletes";
 import { calculateMovementTotal, normalizeInventoryQuantity } from "../inventory-costing";
@@ -597,17 +598,16 @@ export async function getWarehouseReceiptForPrint(id: number) {
     .where(eq(warehouseReceiptItems.receiptId, id))
     .orderBy(asc(warehouseReceiptItems.id));
 
-  return {
+  return receiptDetail({
     ...receipt,
     receivedByName: receivedByName ?? null,
     poNumber:       poNumber ?? null,
-    items: itemRows.map(r => ({
+  }, itemRows.map(r => ({
       ...r.item,
       internalCode:        r.internalCode ?? null,
       manufacturerBarcode: r.manufacturerBarcode ?? null,
       unit:                r.item.purchaseUnit || r.currentUnit || "",
-    })),
-  };
+    })));
 }
 
 // زيادة عدّاد طباعة سند الاستلام — بنفس نمط عدّادات وثائق التسليم والمرتجع

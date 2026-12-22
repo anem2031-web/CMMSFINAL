@@ -1,4 +1,5 @@
 import { materialExecutionCostsEnabled } from "../../services/material-costs/feature";
+import { supplierLines } from "../../_core/db/receipt-line-suppliers";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, inventoryReadProcedure, warehouseProcedure } from "../_shared/procedures";
@@ -376,7 +377,7 @@ export const inventoryRouter = router({
         issueUnitCost: Number(lot.issueUnitCost || 0),
         unit: String((item as any).issueUnit || item.unit || ""),
         poNumber: po?.poNumber ?? null,
-        supplierName: receipt?.vendorName ?? null,
+        supplierName: (await supplierLines([lot.receiptId ?? 0])).find(l => l.lotId === lot.lotId)?.name ?? receipt?.vendorName ?? null,
         ticketNumber: exposeTicket ? ticket?.ticketNumber ?? null : null,
         ticketAssignedToId: exposeTicket ? ticket?.assignedToId ?? null : null,
         ticketAssignedToName: exposeTicket ? assigned?.name ?? null : null,

@@ -1,3 +1,4 @@
+import { supplierLines } from "../../_core/db/receipt-line-suppliers";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, warehouseProcedure } from "../_shared/procedures";
@@ -178,7 +179,7 @@ export const returnsRouter = router({
             receiptNumber: (receipt as any).receiptNumber ?? null,
             receiptDate: (receipt as any).invoiceDate ?? (receipt as any).receivedAt ?? (receipt as any).createdAt ?? null,
             invoiceNumber: (receipt as any).invoiceNumber ?? null,
-            vendorName: (receipt as any).vendorName ?? null,
+            vendorName: (await supplierLines([lot.receiptId ?? 0])).find(l => l.lotId === lot.lotId)?.name ?? (receipt as any).vendorName ?? null,
             purchaseOrderId,
             purchaseOrderItemId: lot.purchaseOrderItemId,
             poNumber: (po as any)?.poNumber ?? null,

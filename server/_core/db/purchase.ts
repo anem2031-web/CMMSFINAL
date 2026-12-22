@@ -59,6 +59,7 @@ import {
 import { ENV } from '../env';
 
 
+import { supplierLines } from "./receipt-line-suppliers";
 import { getDb } from "./client";
 
 // ============================================================
@@ -894,6 +895,7 @@ export async function getPOItemTimeline(itemId: number) {
   const receiptRows = await db
     .select({
       id: warehouseReceiptItems.id,
+      receiptId: warehouseReceiptItems.receiptId,
       receiptNumber: warehouseReceipts.receiptNumber,
       receiptStatus: warehouseReceipts.status,
       receivedAt: warehouseReceipts.receivedAt,
@@ -908,6 +910,11 @@ export async function getPOItemTimeline(itemId: number) {
     .leftJoin(receiptActor, eq(warehouseReceipts.receivedById, receiptActor.id))
     .where(eq(warehouseReceiptItems.purchaseOrderItemId, itemId))
     .orderBy(asc(warehouseReceipts.receivedAt), asc(warehouseReceiptItems.id));
+
+  const correctedLines = await supplierLines(receiptRows.map(r => r.receiptId));
+  for (const row of receiptRows) {
+    row.vendorName = correctedLines.find(l => l.id === row.id)?.name ?? row.vendorName;
+  }
 
   const currentBatchRows = item.batchId
     ? await db.select().from(poPricingBatches).where(eq(poPricingBatches.id, item.batchId)).limit(1)

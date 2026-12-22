@@ -48,7 +48,7 @@ export async function buildReceiptHtml(receipt: any, language: SupportedLanguage
   const rowsHtml = items.map((i: any, idx: number) => `
 <tr>
   <td>${idx + 1}</td>
-  <td class="item-name">${esc(i.itemName)}<div class="src">${sourceBadge(i)}</div></td>
+  <td class="item-name">${esc(i.itemName)}${i.supplierName ? `<div class="src">${p("اسم المورد")} — ${esc(i.supplierName)}</div>` : ""}<div class="src">${sourceBadge(i)}</div></td>
   <td class="mono">${esc(i.internalCode || "—")}</td>
   <td class="mono barcode-cell">${esc(i.manufacturerBarcode || "—")}</td>
   <td>${fmtQty(i.receivedQuantity, language)} ${esc(i.unit || "")}</td>

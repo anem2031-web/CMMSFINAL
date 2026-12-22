@@ -1,3 +1,4 @@
+import { receiptHeaders } from "../../_core/db/receipt-line-suppliers";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, inventoryReadProcedure, warehouseProcedure } from "../_shared/procedures";
@@ -7,7 +8,7 @@ export const receiptsRouter = router({
 
   // جلب كل الفواتير
   list: warehouseProcedure.query(async () => {
-    return db.listWarehouseReceipts();
+    return receiptHeaders(await db.listWarehouseReceipts());
   }),
 
   // جلب فاتورة بالـ ID
@@ -16,7 +17,7 @@ export const receiptsRouter = router({
     .query(async ({ input }) => {
       const receipt = await db.getWarehouseReceiptById(input.id);
       if (!receipt) throw new TRPCError({ code: "NOT_FOUND", message: "الفاتورة غير موجودة" });
-      return receipt;
+      return (await receiptHeaders([receipt]))[0];
     }),
 
   // «سند استلام المشتريات» — كل تفاصيل السند للطباعة الرسمية:
@@ -40,7 +41,8 @@ export const receiptsRouter = router({
   getByPO: warehouseProcedure
     .input(z.object({ purchaseOrderId: z.number() }))
     .query(async ({ input }) => {
-      return db.getWarehouseReceiptByPO(input.purchaseOrderId);
+      const rows = await db.getWarehouseReceiptByPO(input.purchaseOrderId);
+      return rows ? receiptHeaders(rows) : rows;
     }),
 
   // مسح الباركود للبحث عن صنف

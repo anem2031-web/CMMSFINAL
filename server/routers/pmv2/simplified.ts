@@ -59,15 +59,15 @@ const subtaskFields = {
   recurrence,
 };
 
-// TiDB rejects scalar subqueries in JOIN ... ON. Choose the latest revisions
-// for just the requested page before joining to their program records.
-function planRowsSql(condition: SQL, limit: 1 | 51) {
+// Without a team filter, only resolve revisions for the requested page.
+// With a team filter, the latest revision determines membership before LIMIT.
+function planRowsSql(condition: SQL, limit: 1 | 51, teamId?: number) {
   return sql`
     WITH plan_page AS (
       SELECT programId,state,siteId,sectionId
       FROM pmv2_simplified_plans
       WHERE state<>'retired' ${condition}
-      ORDER BY programId DESC LIMIT ${limit}
+      ${teamId == null ? sql`ORDER BY programId DESC LIMIT ${limit}` : sql``}
     ), latest_revisions AS (
       SELECT r.planId,MAX(r.revisionNumber) AS revisionNumber
       FROM pmv2_simplified_plan_revisions r
@@ -85,7 +85,9 @@ function planRowsSql(condition: SQL, limit: 1 | 51) {
     INNER JOIN maintenance_teams t ON t.id=l.maintenanceTeamId
     LEFT JOIN sites si ON si.id=s.siteId
     LEFT JOIN sections se ON se.id=s.sectionId
-    ORDER BY s.programId DESC`;
+    ${teamId == null ? sql`` : sql`WHERE l.maintenanceTeamId=${teamId}`}
+    ORDER BY s.programId DESC
+    ${teamId == null ? sql`` : sql`LIMIT ${limit}`}`;
 }
 
 async function loadMainTitles(db: Db, ids: number[]) {
@@ -104,8 +106,8 @@ async function loadMainTitles(db: Db, ids: number[]) {
   return translations;
 }
 
-// Options cover all visible plans, independently of the current filters/cursor.
-// Resolve the current revision with the same joins used by the plan list.
+// Locations follow visible plans. Team names include teams with no plans,
+// independently of the stricter requirements for assigning new work.
 async function loadPlanFilterOptions(db: Db) {
   const rows = resultRows(await db.execute(sql`
     WITH latest_revisions AS (
@@ -115,7 +117,8 @@ async function loadPlanFilterOptions(db: Db) {
       WHERE s.state<>'retired'
       GROUP BY r.planId
     )
-    SELECT DISTINCT s.siteId,si.name AS siteName,s.sectionId,se.name AS sectionName
+    SELECT DISTINCT s.siteId AS siteId,si.name AS siteName,s.sectionId AS sectionId,se.name AS sectionName,
+      NULL AS teamId,NULL AS teamName
     FROM pmv2_simplified_plans s
     LEFT JOIN latest_revisions latest ON latest.planId=s.programId
     LEFT JOIN pmv2_simplified_plan_revisions r
@@ -126,10 +129,17 @@ async function loadPlanFilterOptions(db: Db) {
     LEFT JOIN sites si ON si.id=s.siteId
     LEFT JOIN sections se ON se.id=s.sectionId
     WHERE s.state<>'retired'
-    ORDER BY si.name,s.siteId,se.name,s.sectionId`));
+    UNION ALL
+    SELECT NULL,NULL,NULL,NULL,t.id,t.name FROM maintenance_teams t
+    ORDER BY siteName,siteId,sectionName,sectionId,teamName,teamId`));
   const sites = new Map<number, { id: number; name: string }>();
   const sections = new Map<number, { id: number; siteId: number; name: string }>();
+  const teams: { id: number; name: string }[] = [];
   for (const row of rows) {
+    if (row.teamId != null) {
+      teams.push({ id: Number(row.teamId), name: row.teamName });
+      continue;
+    }
     const siteId = Number(row.siteId), sectionId = Number(row.sectionId);
     if (siteId > 0 && typeof row.siteName === "string" && row.siteName.trim()) {
       sites.set(siteId, { id: siteId, name: row.siteName });
@@ -138,7 +148,7 @@ async function loadPlanFilterOptions(db: Db) {
       sections.set(sectionId, { id: sectionId, siteId, name: row.sectionName });
     }
   }
-  return { sites: Array.from(sites.values()), sections: Array.from(sections.values()) };
+  return { sites: Array.from(sites.values()), sections: Array.from(sections.values()), teams };
 }
 
 export function createPmv2SimplifiedRouter(deps: Deps) {
@@ -174,12 +184,13 @@ export function createPmv2SimplifiedRouter(deps: Deps) {
       beforeId: z.number().int().positive().optional(),
       siteId: z.number().int().positive().optional(),
       sectionId: z.number().int().positive().optional(),
+      teamId: z.number().int().positive().optional(),
     }).optional()).query(async ({ ctx, input }) => {
       const db = await liveDb(deps, auth(ctx));
       const before = input?.beforeId ? sql`AND programId < ${input.beforeId}` : sql``;
       const site = input?.siteId ? sql`AND siteId = ${input.siteId}` : sql``;
       const section = input?.sectionId ? sql`AND sectionId = ${input.sectionId}` : sql``;
-      const data = resultRows(await db.execute(planRowsSql(sql`${before} ${site} ${section}`, 51)));
+      const data = resultRows(await db.execute(planRowsSql(sql`${before} ${site} ${section}`, 51, input?.teamId)));
       const rows = data.slice(0, 50);
       const titles = await loadMainTitles(db, rows.map(row => Number(row.currentProgramId)));
       const page = rows.map(row => ({

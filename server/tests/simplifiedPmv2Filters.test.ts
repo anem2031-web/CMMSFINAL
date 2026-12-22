@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const f = vi.hoisted(() => {
   const options = {
+    teams: [{ id: 7, name: "فريق الكهرباء" }, { id: 8, name: "فريق السباكة" }],
     sites: [{ id: 1, name: "موقع المطاعم" }, { id: 2, name: "موقع الألعاب" }],
     sections: [
       { id: 11, siteId: 1, name: "قسم فودوزو" },
@@ -17,6 +18,7 @@ const f = vi.hoisted(() => {
   form: null as any, placeholder: false, cacheWrites: [] as any[], effects: [] as Array<() => void>,
   invalidate: vi.fn(),
   options,
+  allTeams: options.teams,
   allSites: [...options.sites, { id: 3, name: "موقع بلا مهمة" }],
   allSections: [...options.sections, { id: 31, siteId: 3, name: "قسم بلا مهمة" }],
   planRow: {
@@ -84,7 +86,8 @@ vi.mock("@/lib/trpc", () => {
         teams: query([{ id: 7, name: "فريق الكهرباء" }]),
         list: { useQuery: (input: any, config: any) => {
           f.queries.push({ input: { ...input }, config });
-          const matching = (!input.siteId || input.siteId === 1) && (!input.sectionId || input.sectionId === 11);
+          const matching = (!input.siteId || input.siteId === 1) && (!input.sectionId || input.sectionId === 11)
+            && (!input.teamId || input.teamId === 7);
           return { data: { items: matching || f.placeholder ? [f.planRow] : [], nextId: 50, filterOptions: f.options }, isLoading: false, isPlaceholderData: f.placeholder, error: null };
         } },
         get: { useQuery: (input: any) => ({ data: input.id === 51 ? { ...f.planRow, items: [] } : undefined, isLoading: false, error: null }) },
@@ -115,15 +118,16 @@ function flushEffects() {
   f.effects = [];
   for (const effect of effects) effect();
 }
-const filter = (id: "site" | "section") => f.selects.find(select => select.id === `pmv2-plan-${id}-filter`)!;
-const choose = (id: "site" | "section", value: string) => { filter(id).onChange({ target: { value } }); render(); };
+type FilterId = "site" | "section" | "team";
+const filter = (id: FilterId) => f.selects.find(select => select.id === `pmv2-plan-${id}-filter`)!;
+const choose = (id: FilterId, value: string) => { filter(id).onChange({ target: { value } }); render(); };
 const button = (text: string) => f.buttons.find(item => content(item.children) === text)!;
 const input = () => f.queries.at(-1)!.input;
 
 beforeEach(() => {
   f.language = "ar"; f.cells = []; f.cursor = 0; f.buttons = []; f.selects = [];
   f.queries = []; f.form = null; f.placeholder = false; f.cacheWrites = []; f.effects = []; f.invalidate.mockReset();
-  f.options = { sites: f.allSites.filter(site => site.id !== 3), sections: f.allSections.filter(section => section.id !== 31) };
+  f.options = { teams: f.allTeams, sites: f.allSites.filter(site => site.id !== 3), sections: f.allSections.filter(section => section.id !== 31) };
 });
 
 describe("simplified PMV2 plan list filters", () => {
@@ -134,6 +138,32 @@ describe("simplified PMV2 plan list filters", () => {
     expect(content(filter("site").children)).not.toContain("موقع بلا مهمة");
     expect(content(filter("section").children)).not.toContain("قسم بلا مهمة");
     expect(input()).toEqual({ beforeId: undefined });
+  });
+
+  it("includes teams outside the assignment list and keeps team filters across locations and pages", () => {
+    render();
+    expect(content(filter("team").children)).toContain("فريق السباكة");
+    button("التالي").onClick(); render();
+    choose("team", "8");
+    expect(input()).toEqual({ beforeId: undefined, teamId: 8 });
+    expect(render()).toContain("لا توجد مهام رئيسية مطابقة للفلاتر");
+    expect(button("مسح الفلاتر").disabled).toBe(false);
+    choose("team", "7"); choose("site", "1"); choose("section", "11");
+    expect(render()).toContain("فحص فودوزو");
+    button("التالي").onClick(); render();
+    expect(input()).toEqual({ beforeId: 50, teamId: 7, siteId: 1, sectionId: 11 });
+    button("مسح الفلاتر").onClick(); render();
+    expect(input()).toEqual({ beforeId: undefined });
+    expect(filter("team").value).toBe("");
+  });
+
+  it("clears a removed team on refresh and keeps the selected location", () => {
+    render(); choose("site", "1"); choose("team", "7");
+    f.options = { ...f.options, teams: [] };
+    render(); flushEffects(); render();
+    expect(input().teamId).toBeUndefined();
+    expect(input().siteId).toBe(1);
+    expect(filter("team").value).toBe("");
   });
 
   it("supports a section alone and resets pagination when the section changes", () => {
@@ -194,13 +224,14 @@ describe("simplified PMV2 plan list filters", () => {
     f.language = language;
     const html = render();
     expect(html).toContain(`dir="${language === "en" ? "ltr" : "rtl"}"`);
-    for (const label of ["الموقع", "القسم", "كل المواقع", "كل الأقسام", "مسح الفلاتر"]) {
+    for (const label of ["الموقع", "القسم", "الفريق", "كل المواقع", "كل الأقسام", "كل الفرق", "مسح الفلاتر"]) {
       const translated = pmv2Text(language, label);
       expect(html).toContain(translated);
       if (language !== "ar") expect(translated).not.toBe(label);
     }
     expect(html).toContain('for="pmv2-plan-site-filter"');
     expect(html).toContain('for="pmv2-plan-section-filter"');
+    expect(html).toContain('for="pmv2-plan-team-filter"');
   });
 
   it("keeps option choices but hides an old result page while a new filter is loading", () => {
@@ -235,6 +266,7 @@ describe("simplified PMV2 plan list filters", () => {
 
     choose("section", "12"); button("التالي").onClick(); render();
     f.options = {
+      ...f.options,
       sites: f.options.sites.filter(site => site.id !== 1),
       sections: f.options.sections.filter(section => section.siteId !== 1),
     };
@@ -251,6 +283,7 @@ describe("simplified PMV2 plan list filters", () => {
     choose("site", "1"); choose("section", "11"); button("التالي").onClick(); render();
     f.placeholder = true;
     f.options = {
+      ...f.options,
       sites: f.options.sites.filter(site => site.id !== 1),
       sections: f.options.sections.filter(section => section.siteId !== 1),
     };

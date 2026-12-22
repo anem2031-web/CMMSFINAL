@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { usePmv2Text } from "@/i18n/pmv2Ui";
@@ -9,7 +10,8 @@ export function SimplifiedSetupTab({ canDelete }: { canDelete: boolean }) {
   const utils = trpc.useUtils();
   const [selected, setSelected] = useState<number | null>(null);
   const [beforeId, setBeforeId] = useState<number | undefined>();
-  const [filters, setFilters] = useState<{ siteId?: number; sectionId?: number }>({});
+  const [filters, setFilters] = useState<{ siteId?: number; sectionId?: number; teamId?: number }>({});
+  const hasFilters = Boolean(filters.siteId || filters.sectionId || filters.teamId);
   const [formVersion, setFormVersion] = useState(0);
   const [deleteResult, setDeleteResult] = useState<"deleted" | "retired" | null>(null);
   const sites = trpc.pmv2.targets.sites.useQuery();
@@ -57,13 +59,15 @@ export function SimplifiedSetupTab({ canDelete }: { canDelete: boolean }) {
     const siteId = options.sites.some(site => site.id === filters.siteId) ? filters.siteId : undefined;
     const sectionId = options.sections.some(section => section.id === filters.sectionId && (!siteId || section.siteId === siteId))
       ? filters.sectionId : undefined;
-    if (siteId !== filters.siteId || sectionId !== filters.sectionId) {
-      setFilters({ siteId, sectionId });
+    const teamId = options.teams.some(team => team.id === filters.teamId) ? filters.teamId : undefined;
+    if (siteId !== filters.siteId || sectionId !== filters.sectionId || teamId !== filters.teamId) {
+      setFilters({ siteId, sectionId, teamId });
       setBeforeId(undefined);
     }
-  }, [plans.data?.filterOptions, listPending, plans.error, filters.siteId, filters.sectionId]);
+  }, [plans.data?.filterOptions, listPending, plans.error, filters.siteId, filters.sectionId, filters.teamId]);
   function filterSite(siteId?: number) {
     setFilters(current => ({
+      ...current,
       siteId,
       sectionId: !siteId || plans.data?.filterOptions.sections.some(section => section.id === current.sectionId && section.siteId === siteId)
         ? current.sectionId : undefined,
@@ -88,10 +92,22 @@ export function SimplifiedSetupTab({ canDelete }: { canDelete: boolean }) {
             {filterSections.map(section => <option key={section.id} value={section.id}>{section.name}</option>)}
           </select>
         </label>
+        <label htmlFor="pmv2-plan-team-filter" className="col-span-2 min-w-0 space-y-1 text-sm">
+          <span className="block">{p("الفريق")}</span>
+          <select id="pmv2-plan-team-filter" className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-start"
+            value={filters.teamId ?? ""} onChange={event => {
+              const teamId = event.target.value ? Number(event.target.value) : undefined;
+              setFilters(current => ({ ...current, teamId }));
+              setBeforeId(undefined);
+            }}>
+            <option value="">{p("كل الفرق")}</option>
+            {(plans.data?.filterOptions.teams ?? []).map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+          </select>
+        </label>
       </div>
-      <Button size="sm" variant="ghost" disabled={!filters.siteId && !filters.sectionId} onClick={() => { setFilters({}); setBeforeId(undefined); }}>{p("مسح الفلاتر")}</Button>
+      <Button size="sm" variant="ghost" disabled={!hasFilters} onClick={() => { setFilters({}); setBeforeId(undefined); }}>{p("مسح الفلاتر")}</Button>
       {listPending && <p role="status" className="text-sm text-muted-foreground">{p("جارٍ التحميل...")}</p>}
-      {!listPending && plans.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{p(filters.siteId || filters.sectionId ? "لا توجد مهام رئيسية مطابقة للفلاتر" : "لا توجد مهام رئيسية")}</p>}
+      {!listPending && plans.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{p(hasFilters ? "لا توجد مهام رئيسية مطابقة للفلاتر" : "لا توجد مهام رئيسية")}</p>}
       {!listPending && plans.data?.items.map(item => <button type="button" key={item.id} className={`w-full rounded-md border p-3 text-start ${selected === item.id ? "border-primary bg-primary/5" : ""}`} onClick={() => { setSelected(item.id); setDeleteResult(null); }}>
         <div className="font-medium"><bdi>{localizedPmv2Title(language, item.title, item.titleEn, item.titleUr)}</bdi></div><div className="mt-1 text-xs text-muted-foreground">{item.siteName} · {item.sectionName} · {item.teamName}</div>
         <div className="mt-1 text-xs">{p(item.state === "draft" ? "مسودة" : item.state === "paused" ? "متوقفة مؤقتًا" : "فعالة")}</div>

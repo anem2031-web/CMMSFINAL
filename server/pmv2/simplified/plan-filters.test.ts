@@ -53,10 +53,11 @@ function fixture() {
   return { db, queries, caller, add };
 }
 
-describe("simplified plan location and section filters", () => {
+describe("simplified plan location, section and team filters", () => {
+  const teams = [{ id: 3, name: "فريق السباكة" }];
   it("refreshes linked options after plan creation, location changes and retirement", async () => {
     const f = fixture();
-    const noOptions = { sites: [], sections: [] };
+    const noOptions = { sites: [], sections: [], teams };
     expect((await f.caller.list()).filterOptions).toEqual(noOptions);
 
     f.add(1, 3, 31);
@@ -64,6 +65,7 @@ describe("simplified plan location and section filters", () => {
     const created = await f.caller.list({ beforeId: 1 });
     expect(created.items).toEqual([]);
     expect(created.filterOptions).toEqual({
+      teams,
       sites: [{ id: 3, name: "بلا مهام" }],
       sections: [{ id: 31, siteId: 3, name: "بلا مهام" }],
     });
@@ -72,6 +74,7 @@ describe("simplified plan location and section filters", () => {
     const moved = await f.caller.list({ beforeId: 1 });
     expect(moved.items).toEqual([]);
     expect(moved.filterOptions).toEqual({
+      teams,
       sites: [{ id: 2, name: "الحديقة" }],
       sections: [{ id: 21, siteId: 2, name: "البوابة" }],
     });
@@ -113,6 +116,32 @@ describe("simplified plan location and section filters", () => {
     expect((await f.caller.list({ siteId: 1, beforeId: 12 })).items.map(x => x.id)).toEqual([11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
   });
 
+  it("lists even unassigned teams and filters the latest team before paging, alone or with location", async () => {
+    const f = fixture();
+    f.db.exec("INSERT INTO maintenance_teams VALUES(4,'فريق الكهرباء'); INSERT INTO pmv2_unified_team_links VALUES(300,4)");
+    f.add(1, 2, 21, "paused", 300);
+    for (let id = 2; id <= 62; id++) f.add(id, 1, 11);
+    f.add(63, 2, 21, "retired", 300);
+    expect((await f.caller.list({ teamId: 4 })).items.map(x => x.id)).toEqual([1]);
+    f.db.exec(`
+      INSERT INTO maintenance_teams VALUES(5,'فريق بلا مهام');
+      INSERT INTO pmv2_programs VALUES(1002,'فحص',300,2);
+      INSERT INTO pmv2_simplified_plan_revisions VALUES(2,1002,1);
+    `);
+    const electrical = await f.caller.list({ teamId: 4 });
+    expect(electrical.items.map(x => x.id)).toEqual([2, 1]);
+    expect(electrical.filterOptions.teams).toEqual(expect.arrayContaining([
+      ...teams, { id: 4, name: "فريق الكهرباء" }, { id: 5, name: "فريق بلا مهام" },
+    ]));
+    expect((await f.caller.list({ teamId: 4, siteId: 1, sectionId: 11 })).items.map(x => x.id)).toEqual([2]);
+    expect((await f.caller.list({ teamId: 5 })).items).toEqual([]);
+    const page = await f.caller.list({ teamId: 3 });
+    expect(page.nextId).toBe(13);
+    const rest = await f.caller.list({ teamId: 3, beforeId: page.nextId! });
+    expect(rest.items.map(x => x.id)).toEqual([12,11,10,9,8,7,6,5,4,3]);
+    expect(rest.nextId).toBeNull();
+  });
+
   it("deduplicates linked options, excludes retired and unrenderable plans and resolves the latest program revision", async () => {
     const f = fixture();
     f.add(1, 1, 11, "draft"); f.add(2, 1, 11, "paused");
@@ -139,9 +168,9 @@ describe("simplified plan location and section filters", () => {
     expect(f.queries).toHaveLength(4);
     f.queries.length = 0;
     for (let id = 2; id <= 1001; id++) f.add(id, 1, 11);
-    const result = await f.caller.list();
+    const result = await f.caller.list({ teamId: 3 });
     expect(result.items).toHaveLength(50);
-    expect(result.filterOptions).toEqual({ sites: [{ id: 1, name: "المطاعم" }], sections: [{ id: 11, siteId: 1, name: "فودوزو" }] });
+    expect(result.filterOptions).toEqual({ sites: [{ id: 1, name: "المطاعم" }], sections: [{ id: 11, siteId: 1, name: "فودوزو" }], teams });
     expect(f.queries).toHaveLength(4);
     expect(f.queries.find(q => q.sql.includes("entity_translations"))?.params).toHaveLength(50);
     for (const query of f.queries) expect(query.sql.trim()).toMatch(/^(SELECT|WITH)\b/i);

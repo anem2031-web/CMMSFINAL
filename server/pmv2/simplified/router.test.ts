@@ -29,20 +29,20 @@ describe("simplified PMV2 API access",()=>{
     expect(state.execute).toHaveBeenCalledTimes(1);
   });
   it.each(["technician", "warehouse", "delegate", "senior_management", "observer"])("rejects filtered-list access for %s before reading options", async role => {
-    await expect(caller(role).list({ siteId: 1, sectionId: 2 })).rejects.toThrow();
+    await expect(caller(role).list({ siteId: 1, sectionId: 2, teamId: 3 })).rejects.toThrow();
     expect(state.execute).not.toHaveBeenCalled();
   });
   it.each(["owner", "admin", "maintenance_manager", "general_maintenance_manager"])("keeps filtered-list access for active %s", async role => {
     state.execute.mockResolvedValueOnce([[{ id: 7 }]]).mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
-    await expect(caller(role).list({ siteId: 1, sectionId: 2 })).resolves.toEqual({
-      items: [], nextId: null, filterOptions: { sites: [], sections: [] },
+    await expect(caller(role).list({ siteId: 1, sectionId: 2, teamId: 3 })).resolves.toEqual({
+      items: [], nextId: null, filterOptions: { sites: [], sections: [], teams: [] },
     });
     expect(state.execute).toHaveBeenCalledTimes(3);
   });
   it("checks the current filtered-list actor on every request and propagates read failures", async () => {
     const account = caller("owner");
     state.execute.mockResolvedValueOnce([[{ id: 7 }]]).mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
-    await expect(account.list({ siteId: 1 })).resolves.toEqual({ items: [], nextId: null, filterOptions: { sites: [], sections: [] } });
+    await expect(account.list({ siteId: 1 })).resolves.toEqual({ items: [], nextId: null, filterOptions: { sites: [], sections: [], teams: [] } });
     state.execute.mockResolvedValueOnce([[]]);
     await expect(account.list({ siteId: 1 })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(state.execute).toHaveBeenCalledTimes(4);
@@ -58,6 +58,7 @@ describe("simplified PMV2 API access",()=>{
     }
     await expect(caller("owner").list({ siteId: 0 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller("owner").list({ sectionId: -1 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller("owner").list({ teamId: -1 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(caller("owner").list({ beforeId: 1.5 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     state.enabled = false;
     await expect(caller("owner").list()).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });

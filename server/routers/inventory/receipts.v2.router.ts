@@ -3,6 +3,7 @@
 // راوتر استلام المستودع المطوّر - الإصدار الثاني
 // ============================================================
 
+import { receiptHeaders } from "../../_core/db/receipt-line-suppliers";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -953,7 +954,7 @@ export const receiptsV2Router = router({
       offset:          z.number().default(0),
     }).optional())
     .query(async ({ input }) => {
-      return db.listWarehouseReceiptsV2(input);
+      return receiptHeaders(await db.listWarehouseReceiptsV2(input));
     }),
 
   getByIdV2: warehouseProcedure

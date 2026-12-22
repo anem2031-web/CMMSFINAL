@@ -49,6 +49,7 @@ import {
 import { ENV } from '../env';
 
 
+import { receiptDetail, supplierLines } from "./receipt-line-suppliers";
 import { getDb } from "./client";
 import { getInventoryItemById, getUserById } from "./deletes";
 import { getPOItemById, getPurchaseOrderById, getPOItems, updatePurchaseOrder } from "./purchase";
@@ -140,6 +141,7 @@ export async function getReturnSources(inventoryId: number, tx?: any) {
   }
 
   // دمج الأسطر بحسب receiptId (قد يكون فيه أكثر من بند بنفس السند لنفس الصنف نادراً)
+  const correctedLines = await supplierLines(receiveRows.map((r: {receiptId: number | null}) => r.receiptId ?? 0), tx);
   const byReceipt = new Map<number, any>();
   for (const row of receiveRows) {
     if (!row.receiptId) continue;
@@ -154,7 +156,7 @@ export async function getReturnSources(inventoryId: number, tx?: any) {
         receiptNumber:       row.receiptNumber,
         invoiceNumber:       row.invoiceNumber ?? null,
         receiptDate:         row.receiptDate ?? row.receiptCreatedAt,
-        vendorName:          row.vendorName ?? null,
+        vendorName: correctedLines.find(l => l.receiptId === row.receiptId && l.purchaseOrderItemId === row.purchaseOrderItemId && l.inventoryId === inventoryId)?.name ?? row.vendorName ?? null,
         poNumber:            row.poNumber ?? null,
         receivedQty:         row.receivedQty,
       });
@@ -241,6 +243,8 @@ export async function createLotAwareSupplierReturn(params: {
     const receipt: any = receiptRows[0];
     if (!receipt) throw new Error("سند الاستلام الأصلي للدفعة غير موجود");
 
+    const correction = (await supplierLines([receipt.id], tx)).find(l => l.lotId === resolvedLot.lotId);
+    if (correction?.name) receipt.vendorName = correction.name;
     const purchaseOrderId = resolvedLot.purchaseOrderId ?? receipt.purchaseOrderId ?? null;
     const purchaseOrderItemId = resolvedLot.purchaseOrderItemId ?? null;
 
@@ -990,6 +994,9 @@ export async function getInventoryPurchaseHistory(inventoryId: number) {
   const receiptIds = Array.from(new Set(
     rows.map(row => row.receiptId).filter((id): id is number => !!id),
   ));
+  const lineNames = new Map((await supplierLines(receiptIds))
+    .filter(l => l.inventoryId === inventoryId && l.name && l.purchaseOrderItemId)
+    .map(l => [l.receiptId + ":" + inventoryId + ":" + l.purchaseOrderItemId, l.name]));
   const exactCost = new Map<string, string>();
   const fallbackCost = new Map<string, string>();
   if (receiptIds.length > 0) {
@@ -1030,7 +1037,7 @@ export async function getInventoryPurchaseHistory(inventoryId: number) {
       receiptNumber: row.receiptNumber,
       invoiceNumber: row.invoiceNumber,
       invoiceDate: row.invoiceDate,
-      vendorName: row.vendorName,
+      vendorName: lineNames.get(exactKey) ?? row.vendorName,
       purchaseOrderId: row.purchaseOrderId,
       poNumber: row.poNumber,
     };
@@ -1958,7 +1965,7 @@ export async function getWarehouseReceiptWithItems(id: number) {
   const items = await db.select().from(warehouseReceiptItems)
     .where(eq(warehouseReceiptItems.receiptId, id))
     .orderBy(warehouseReceiptItems.id);
-  return { ...receipt[0], items };
+  return receiptDetail(receipt[0], items);
 }
 
 export async function listWarehouseReceiptsV2(input?: {
