@@ -762,7 +762,6 @@ await db.createAuditLog({ userId: ctx.user.id, action: "update_ticket", entityTy
     assetId: z.number().optional(),
     locationDetail: z.string().optional(),
   })).mutation(async ({ input, ctx }) => {
-    const ticketNumber = `TK-${Date.now()}`;
     const centerCategory = await resolveCenterCategoryForTicket(input.categoryId);
     if (!centerCategory && !input.category) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "يرجى اختيار التصنيف" });
@@ -777,7 +776,7 @@ await db.createAuditLog({ userId: ctx.user.id, action: "update_ticket", entityTy
       const itManager = await resolveSingleActiveItManager();
       const created = await db.withTransaction(async (tx) => createDirectItPlanningTicket({
         tx,
-        ticketNumber,
+        ticketNumber: await db.getNextTicketNumber(tx),
         actorUserId: ctx.user.id,
         itManager,
         ticketData: {
@@ -797,6 +796,7 @@ await db.createAuditLog({ userId: ctx.user.id, action: "update_ticket", entityTy
       return created.id;
     }
 
+    const ticketNumber = await db.getNextTicketNumber();
     const ticket = await db.createTicket({
       ticketNumber,
       title: normalizedInput.title,

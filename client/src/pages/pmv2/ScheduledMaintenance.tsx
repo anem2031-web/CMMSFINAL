@@ -1594,7 +1594,7 @@ function MonitoringTab({ userRole }: { userRole?: string | null }) {
     const q = search.trim().toLowerCase();
     return items.filter((item: any) => {
       const current = item.currentResponsibility;
-      const haystack = [item.taskNumber, item.checklistName, item.teamCode, item.specialtyName, item.siteName, item.sectionName, item.assetName, current?.reason, current?.stageLabel, current?.roleLabel, current?.responsibleUserName].filter(Boolean).join(" ").toLowerCase();
+      const haystack = [item.taskNumber, item.technicalTaskNumber, item.checklistName, item.teamCode, item.specialtyName, item.siteName, item.sectionName, item.assetName, current?.reason, current?.stageLabel, current?.roleLabel, current?.responsibleUserName].filter(Boolean).join(" ").toLowerCase();
       if (q && !haystack.includes(q)) return false;
       if (roleFilter !== "all" && current?.roleKey !== roleFilter) return false;
       if (personFilter !== "all" && String(current?.responsibleUserId || "") !== personFilter) return false;

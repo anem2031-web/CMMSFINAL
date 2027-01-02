@@ -6,7 +6,7 @@ const decision = z.enum(["approved", "postponed", "cancelled"]);
 export const improvementReference = z
   .string()
   .max(120)
-  .regex(/^IMP-\d{4}-\d{5,}$/);
+  .regex(/^IMP-(?:\d{4}-\d{5,}|\d{2}-\d{3,10})$/);
 function rule<T extends z.ZodRawShape>(status: string, fields: T) {
   return {
     status,

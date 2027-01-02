@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { and, asc, eq, gte, notInArray } from "drizzle-orm";
 import {
   assets,
@@ -45,7 +46,8 @@ export class Pmv2MonitoringService {
     const [rows, ruleMap, recentRows] = await Promise.all([
       db.select({
         id: pmv2Tasks.id,
-        taskNumber: pmv2Tasks.taskNumber,
+        taskNumber: pmv2TaskReference,
+        technicalTaskNumber: pmv2Tasks.taskNumber,
         dueDate: pmv2Tasks.dueDate,
         status: pmv2Tasks.status,
         teamId: pmv2Tasks.teamId,

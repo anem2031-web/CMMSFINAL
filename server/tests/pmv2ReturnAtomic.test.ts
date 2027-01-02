@@ -1,3 +1,4 @@
+import { checkPriorLotUnit } from "../services/inventory/future-issue-unit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -39,7 +40,7 @@ const adapterCode = ts.transpileModule(`(${adapterDeclaration.initializer.getTex
 
 function nativeWriter() {
   return vm.runInNewContext(nativeCode, {
-    ...schema, ...costing, sql, eq, and, desc,
+    ...schema, ...costing, checkPriorLotUnit, sql, eq, and, desc,
     getDb: async () => ports.db,
     readRecipientReturnSourceById: async (id: number) => {
       const source = f.memory.prepare("SELECT * FROM delivery_documents WHERE id=?").get(id) as any;
@@ -113,7 +114,6 @@ beforeEach(() => {
     ALTER TABLE inventory ADD COLUMN internalCode TEXT;
     ALTER TABLE inventory ADD COLUMN manufacturerBarcode TEXT;
     ALTER TABLE inventory ADD COLUMN updatedAt TEXT;
-    ALTER TABLE inventory ADD COLUMN issueUnitApprovedAt TEXT;
     ALTER TABLE warehouse_returns ADD COLUMN purchaseOrderId INTEGER;
     ALTER TABLE warehouse_returns ADD COLUMN purchaseOrderItemId INTEGER;
     ALTER TABLE warehouse_returns ADD COLUMN inventoryId INTEGER;
@@ -128,7 +128,7 @@ beforeEach(() => {
     CREATE TABLE pmv2_item_actions(id INTEGER PRIMARY KEY,taskItemId INTEGER,visitId INTEGER,action TEXT,note TEXT,performedById INTEGER,createdAt TEXT DEFAULT CURRENT_TIMESTAMP);
     CREATE TABLE pmv2_teams(id INTEGER PRIMARY KEY,warehouseId INTEGER,code TEXT,isActive INTEGER);
     CREATE TABLE pmv2_team_members(id INTEGER PRIMARY KEY,teamId INTEGER,userId INTEGER,isActive INTEGER);
-    CREATE TABLE pmv2_tasks(id INTEGER PRIMARY KEY,teamId INTEGER,taskNumber TEXT,status TEXT,programTargetId INTEGER);
+    CREATE TABLE pmv2_tasks(id INTEGER PRIMARY KEY,teamId INTEGER,taskNumber TEXT,displayNumber TEXT,status TEXT,programTargetId INTEGER);
     CREATE TABLE pmv2_task_items(id INTEGER PRIMARY KEY,taskId INTEGER,titleSnapshot TEXT,status TEXT,result TEXT);
     CREATE TABLE pmv2_visits(id INTEGER PRIMARY KEY,taskId INTEGER,performedById INTEGER);
     CREATE TABLE pmv2_material_request_items(id INTEGER PRIMARY KEY,requestedQuantity NUMERIC,issuedToTeamQuantity NUMERIC,status TEXT);

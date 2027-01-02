@@ -1,3 +1,4 @@
+import { numberingQuery } from "./fixtures/numbering";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -159,6 +160,8 @@ function fixture() {
     execute: async (query: any) => {
       const { sql: q, params: p } = dialect.sqlToQuery(query);
       queries.push({ q, p });
+      const annual = numberingQuery(state, "OPR", q, p);
+      if (annual) return annual;
       if (q.includes("FROM inventory_lots l JOIN inventory_lot_balances b ON b.lotId=l.id")) return result(flags.linkedLots);
       if (q.includes("FROM ticket_team_supply_links s JOIN ticket_team_material_needs") || q.includes("FROM pmv2_material_purchase_links k JOIN pmv2_material_request_items")) return result([]);
       if (q.includes("information_schema"))

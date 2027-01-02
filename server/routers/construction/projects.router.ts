@@ -1,3 +1,4 @@
+import { reserveDocumentNumber } from "../../services/document-numbering";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { eq, desc, asc, and, like, or, count, sql, inArray } from "drizzle-orm";
@@ -52,26 +53,7 @@ async function assertProjectAccess(projectId: number, userId: number, userRole: 
 }
 
 async function generateProjectNumber(db: NonNullable<Awaited<ReturnType<typeof getDb>>>) {
-  const year = new Date().getFullYear();
-  
-  // Get all existing project numbers for this year to find next available
-  const existing = await db
-    .select({ projectNumber: constructionProjects.projectNumber })
-    .from(constructionProjects)
-    .where(like(constructionProjects.projectNumber, `PRJ-${year}-%`));
-
-  // Extract sequence numbers and find max
-  let maxSeq = 0;
-  for (const row of existing) {
-    const parts = row.projectNumber?.split("-");
-    if (parts && parts.length === 3) {
-      const seq = parseInt(parts[2], 10);
-      if (!isNaN(seq) && seq > maxSeq) maxSeq = seq;
-    }
-  }
-
-  const nextSeq = maxSeq + 1;
-  return `PRJ-${year}-${String(nextSeq).padStart(4, "0")}`;
+  return reserveDocumentNumber(db, "PRJ");
 }
 
 // ── Router ──────────────────────────────────────────────────

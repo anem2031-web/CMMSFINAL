@@ -1,3 +1,4 @@
+import { annualReference } from "../../../shared/document-reference";
 import { randomUUID } from "node:crypto";
 import {
   backupAction,
@@ -101,7 +102,7 @@ const values = z.strictObject({
 export const auditReference = z
   .string()
   .max(120)
-  .regex(/^[A-Z]{2,8}(?:-[A-Z]{2,8})?-\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*$/);
+  .refine(ref => /^[A-Z]{2,8}(?:-[A-Z]{2,8})?-\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(ref) || annualReference.test(ref));
 const resultSchema = z.strictObject({
   correlationId: z.uuid().optional(),
   outcome: z.enum(["success", "failure", "denied", "not_completed"]),

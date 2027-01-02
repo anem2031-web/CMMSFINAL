@@ -1,3 +1,4 @@
+import { numberingQuery } from "./fixtures/numbering";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -33,6 +34,8 @@ function fixture() {
   const tx: any = {
     execute: async (statement: any) => {
       const { sql: q, params: p } = new MySqlDialect().sqlToQuery(statement); queries.push({ q, p });
+      const annual = numberingQuery(state, "OPR", q, p);
+      if (annual) return annual;
       if (q.includes("FROM inventory_lots l JOIN inventory_lot_balances b ON b.lotId=l.id")) return rows(flags.linkedLots);
       if (q.includes("FROM ticket_team_supply_links s JOIN ticket_team_material_needs") || q.includes("FROM pmv2_material_purchase_links k JOIN pmv2_material_request_items")) return rows([]);
       if (q.includes("information_schema.TABLES")) return rows([]);

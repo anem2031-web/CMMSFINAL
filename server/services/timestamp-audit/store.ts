@@ -47,7 +47,21 @@ export function classifyAppendError(
   }
 }
 
-/** Internal storage adapter. An insert in a transaction becomes durable only after its caller commits. */
+// Annual sequences are independent of entity IDs. Validate these associations
+// inside the existing insert, including retries, without relying on a numeric suffix.
+function storedReference(e: AuditEvent) {
+  const ref = e.referenceNumber;
+  if (e.entityType === "operational_issue" && ref && /^OPR-\d{2}-\d+$/.test(ref))
+    return sql`(SELECT orderNumber FROM operational_issue_orders WHERE id=${e.entityId} AND orderNumber=${ref})`;
+  if (e.entityType === "external_maintenance_job" && ref && /^EXT-(OUT|HND|RET)-\d{2}-\d+$/.test(ref)) {
+    const field = sql.identifier(ref.startsWith("EXT-OUT-") ? "exitDocumentNumber" :
+      ref.startsWith("EXT-RET-") ? "returnDocumentNumber" : "handoverDocumentNumber");
+    return sql`(SELECT ${field} FROM external_maintenance_jobs WHERE id=${e.entityId} AND ${field}=${ref})`;
+  }
+  return ref;
+}
+
+/** An insert in a transaction becomes durable only after its caller commits. */
 export async function appendEvent(
   db: AuditExecutor,
   e: AuditEvent,
@@ -65,7 +79,7 @@ export async function appendEvent(
        eventAt, receivedAt, completedAt, durationMs, clockReversed${includeSearch ? sql`, searchText` : sql``})
       VALUES
       (${e.eventId}, ${e.correlationId}, ${e.sessionTraceId}, ${e.actorKind}, ${e.userId}, ${e.roleSnapshot},
-       ${e.category}, ${e.module}, ${e.action}, ${e.tabCode}, ${e.entityType}, ${e.entityId}, ${e.referenceNumber},
+       ${e.category}, ${e.module}, ${e.action}, ${e.tabCode}, ${e.entityType}, ${e.entityId}, ${storedReference(e)},
        ${e.outcome}, ${e.reasonCode}, ${e.beforeJson}, ${e.afterJson},
        ${e.eventAt}, ${e.receivedAt}, ${e.completedAt}, ${e.durationMs}, ${Number(e.clockReversed)}${includeSearch ? sql`, ${searchText}` : sql``})`);
     // mysql2 returns [ResultSetHeader, fields] for this single INSERT.

@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../../services/document-numbering";
 // ============================================================
 // db/warehouse-issues.ts — سند الصرف المخزني التجميعي (WIS)
 //
@@ -15,7 +16,6 @@ import {
   sections,
   sites,
   warehouseIssueBatchItems,
-  warehouseIssueBatchNumberCounter,
   warehouseIssueBatches,
   warehouses,
 } from "../../../drizzle/schema";
@@ -141,11 +141,7 @@ export async function resolveWarehouseIssueLot(params: {
 }
 
 export async function getNextWarehouseIssueBatchNumber(tx: any): Promise<string> {
-  const year = new Date().getFullYear();
-  const [result] = await tx.insert(warehouseIssueBatchNumberCounter).values({ year });
-  const seq = Number((result as any)?.insertId || 0);
-  if (!seq) throw new Error("تعذر توليد رقم سند الصرف المخزني");
-  return `WIS-${year}-${String(seq).padStart(6, "0")}`;
+  return allocateDocumentNumber(tx, "WIS");
 }
 
 export async function createWarehouseIssueBatch(data: {

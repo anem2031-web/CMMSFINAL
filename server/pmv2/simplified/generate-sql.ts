@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../../services/document-numbering";
 import { sql, type SQL } from "drizzle-orm";
 import { formatPmv2ChecklistScheduleLabel } from "../checklists/schedule-config";
 import { buildPmv2TaskNumber } from "../scheduler/utils";
@@ -60,8 +61,9 @@ export async function writeSimplifiedOccurrencesSql(tx: SetupSqlTx, planId: numb
       WHERE link.maintenanceTeamId=${Number(plan.maintenanceTeamId)} AND team.warehouseId=${Number(plan.warehouseId)} FOR UPDATE`));
     if (current.length !== 1) throw new Error("مستودع فريق الصيانة يحتاج مراجعة قبل توليد المهام");
     const taskNumber = buildPmv2TaskNumber(taskDate, programId, Number(plan.targetId));
-    taskId = inserted(await tx.execute(sql`INSERT INTO pmv2_tasks (programId,programTargetId,teamId,taskNumber,dueDate,status)
-      VALUES (${programId},${Number(plan.targetId)},${Number(current[0].pmv2TeamId)},${taskNumber},${taskDate},'pending')`));
+    const displayNumber = await allocateDocumentNumber(tx, "PM");
+    taskId = inserted(await tx.execute(sql`INSERT INTO pmv2_tasks (programId,programTargetId,teamId,taskNumber,displayNumber,dueDate,status)
+      VALUES (${programId},${Number(plan.targetId)},${Number(current[0].pmv2TeamId)},${taskNumber},${displayNumber},${taskDate},'pending')`));
     await tx.execute(sql`INSERT INTO audit_logs (action,entityType,entityId,newValues)
       VALUES ('pmv2.task.generated','pmv2.task',${taskId},${JSON.stringify({ programId, dueDate: taskDate })})`);
   }

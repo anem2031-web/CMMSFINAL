@@ -1,3 +1,4 @@
+import { allocateDocumentNumber, reserveDocumentNumber } from "../../services/document-numbering";
 // ============================================================
 // db/invoice-drafts.ts — مسودات الفواتير واعتمادها
 // (مُقسَّم من db.ts الأصلي حسب المجال الوظيفي)
@@ -30,11 +31,9 @@ import {
   type InsertTicketConfirmation,
   deliveryDocuments,
   returnDocuments,
-  deliveryNumberCounter,
   itemBarcodeCounter,
   disposalOperations,
   disposalItems,
-  disposalNumberCounter,
   poPricingBatches,
   type InsertPOPricingBatch,
   inventoryCountOperations,
@@ -43,8 +42,6 @@ import {
   warehouses,
   inventorySettlements,
   inventorySettlementItems,
-  inventoryCountNumberCounter,
-  inventorySettlementNumberCounter,
   inventorySettlementDrafts,
   inventoryCountCorrections,
   catalogItems,
@@ -522,26 +519,15 @@ export async function getInventoryByPOItemId(purchaseOrderItemId: number) {
 
 // ── توليد الأرقام التسلسلية ──
 export async function generateCountNumber(writer?: CountWriter): Promise<string> {
-  const db = writer ?? await getDb();
-  const year = new Date().getFullYear();
-  if (!db) return `CNT-${year}-0001`;
-  const [result] = await db.insert(inventoryCountNumberCounter).values({ year });
-  const seq = (result as any).insertId as number;
-  return `CNT-${year}-${String(seq).padStart(4, "0")}`;
+  return writer ? allocateDocumentNumber(writer, "CNT") : reserveDocumentNumber(await getDb(), "CNT");
 }
 
 async function generateSettlementNumberWith(writer: any): Promise<string> {
-  const year = new Date().getFullYear();
-  const [result] = await writer.insert(inventorySettlementNumberCounter).values({ year });
-  const seq = (result as any).insertId as number;
-  return `ADJ-${year}-${String(seq).padStart(4, "0")}`;
+  return allocateDocumentNumber(writer, "ADJ");
 }
 
 export async function generateSettlementNumber(): Promise<string> {
-  const db = await getDb();
-  const year = new Date().getFullYear();
-  if (!db) return `ADJ-${year}-0001`;
-  return generateSettlementNumberWith(db);
+  return reserveDocumentNumber(await getDb(), "ADJ");
 }
 
 // ── حساب تاريخ/يوم/وقت الرياض من ساعة الخادم نفسها (مو من جهاز/هاتف المستخدم) ──

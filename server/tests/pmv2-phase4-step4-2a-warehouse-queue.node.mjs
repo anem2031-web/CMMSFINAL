@@ -32,7 +32,8 @@ test("warehouse queue reads only waiting_warehouse PM V2 request items", () => {
   assert.match(queueService, /from\(pmv2MaterialRequestItems\)/);
   assert.match(queueService, /innerJoin\(\s*pmv2MaterialRequests/);
   assert.match(queueService, /eq\(pmv2MaterialRequestItems\.status, "waiting_warehouse"\)/);
-  assert.match(queueService, /taskNumber: pmv2Tasks\.taskNumber/);
+  assert.match(queueService, /taskNumber: pmv2TaskReference/);
+  assert.match(queueService, /technicalTaskNumber: pmv2Tasks\.taskNumber/);
   assert.match(queueService, /teamWarehouseId: pmv2MaterialRequests\.teamWarehouseId/);
 });
 

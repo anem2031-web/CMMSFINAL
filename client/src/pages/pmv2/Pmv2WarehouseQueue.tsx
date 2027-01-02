@@ -211,12 +211,12 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
   const teamLabel = (item: { teamName?: string | null }) =>
     item.teamName?.trim() || (language === "ar" ? "اسم الفريق غير متاح" : language === "ur" ? "ٹیم کا نام دستیاب نہیں" : "Team name unavailable");
   const visibleWaiting = (data?.items ?? []).filter((item: any) => matchesReturnSearch(search,
-    item.requestId, item.requestItemId, item.taskNumber, item.taskItemTitle, item.itemNameSnapshot, item.unitSnapshot,
+    item.requestId, item.requestItemId, item.taskNumber, item.technicalTaskNumber, item.taskItemTitle, item.itemNameSnapshot, item.unitSnapshot,
     item.requestCreatorName, item.teamName, item.teamCode, item.teamId, item.catalogItem?.code, item.catalogItem?.nameAr, item.catalogItem?.nameEn,
     item.teamWarehouse?.nameAr, item.teamWarehouse?.nameEn, item.teamWarehouse?.code,
     ...(item.purchaseLinks || []).map((link: any) => link.poNumber)));
   const visibleReady = (readyIssue.data ?? []).filter((item: any) => matchesReturnSearch(search,
-    item.itemName, item.itemCode, item.taskNumber, item.taskItemTitle, item.requesterName, item.requestCreatorName,
+    item.itemName, item.itemCode, item.taskNumber, item.technicalTaskNumber, item.taskItemTitle, item.requesterName, item.requestCreatorName,
     item.teamName, item.teamCode, item.targetLabel, item.unit, item.pendingRelink?.deliveryNumber,
     ...(item.lotAllocations || []).map((lot: any) => lot.lotCode),
     ...(item.availableLotOptions || []).map((lot: any) => lot.lotCode)));
@@ -224,7 +224,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
   const loadingReadyIssue = readyIssue.isLoading;
   const pendingReturnsCount = Array.isArray(pendingReturns.data) ? pendingReturns.data.length : 0;
   const visibleReturns = (Array.isArray(pendingReturns.data) ? pendingReturns.data : []).filter((item: any) => matchesReturnSearch(
-    search, item.itemName, item.itemCode, item.taskNumber, item.taskItemTitle, item.previousRecipientName, item.teamName, item.teamCode, item.unit,
+    search, item.itemName, item.itemCode, item.taskNumber, item.technicalTaskNumber, item.taskItemTitle, item.previousRecipientName, item.teamName, item.teamCode, item.unit,
     ...(item.lots || []).map((lot: any) => lot.lotCode), ...(item.physicalUsages || []).map((part: any) => part.itemName),
   ));
 

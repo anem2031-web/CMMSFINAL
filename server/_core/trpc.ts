@@ -1,3 +1,5 @@
+import { saveKeyHeader } from "../../shared/document-save";
+import { withSaveRequest } from "../services/document-save";
 import {
   AUTH_TEMPORARILY_UNAVAILABLE_ERR_MSG,
   NOT_ADMIN_ERR_MSG,
@@ -130,6 +132,13 @@ const technicianGuard = t.middleware(async opts => {
   }
   return opts.next();
 });
+// The save key is request-local metadata, never an authorization decision.
+const documentSaveOperation = t.middleware(opts => {
+  const actor = opts.ctx.authenticatedUser ?? opts.ctx.user;
+  return actor && opts.type === "mutation"
+    ? withSaveRequest(actor.id, opts.path, opts.ctx.req?.headers?.[saveKeyHeader], opts.batchIndex ?? 0, () => opts.next())
+    : opts.next();
+});
 // Observe only an RPC name and its outcome, never business inputs, response contents or errors.
 // Existing authorization runs unchanged before this hook; recording cannot change an RPC result.
 const systemUsageOperation = t.middleware(async opts => {
@@ -178,7 +187,7 @@ const timestampOperation = t.middleware(async opts => {
   }
 });
 
-const baseProcedure = t.procedure.use(responseGuard).use(timestampOperation).use(restrictedModuleGuard).use(roleScopeGuard).use(businessGuard).use(technicianGuard).use(observerGuard).use(mediaInputGuard).use(systemUsageOperation);
+const baseProcedure = t.procedure.use(responseGuard).use(timestampOperation).use(restrictedModuleGuard).use(roleScopeGuard).use(businessGuard).use(technicianGuard).use(observerGuard).use(mediaInputGuard).use(documentSaveOperation).use(systemUsageOperation);
 export const publicProcedure = baseProcedure;
 
 const requireUser = t.middleware(async opts => {

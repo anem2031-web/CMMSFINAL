@@ -1,3 +1,4 @@
+import { numberingQuery } from "./fixtures/numbering";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -30,6 +31,8 @@ function fixture() {
   const queries: string[] = [];
   const tx: any = { execute: async (statement: any) => {
     const parsed = new MySqlDialect().sqlToQuery(statement), q = parsed.sql.replace(/\s+/g, " ").trim(), p: any[] = parsed.params; queries.push(q);
+    const annual = numberingQuery(state, "DPB", q, p);
+    if (annual) return annual;
     const rows = (values: any[]) => [structuredClone(values), []];
     if (q.includes("information_schema.TABLES") && q.includes("emergency_purchase_items")) {
       return rows(state.emergencyItems.length ? [{ TABLE_NAME: "emergency_purchase_items" }, { TABLE_NAME: "emergency_pricing_bundles" }] : []);
@@ -250,7 +253,7 @@ describe("Pricing bundle → existing accounting batches, isolated with no datab
   it("does not allocate a number on read; allocates one open bundle for concurrent adds and duplicate clicks", async () => {
     const f = fixture(); expect(await f.service.list(actor)).toEqual([]); expect(f.state().bundles).toHaveLength(0);
     await Promise.all([f.service.add(actor,1), f.service.add(actor,2), f.service.add(actor,1)]);
-    expect(f.state().bundles).toHaveLength(1); expect(f.state().members).toHaveLength(2); expect(f.state().bundles[0].bundleNumber).toMatch(/^DPB-\d{4}-000001$/);
+    expect(f.state().bundles).toHaveLength(1); expect(f.state().members).toHaveLength(2); expect(f.state().bundles[0].bundleNumber).toMatch(/^DPB-\d{2}-001$/);
     expect(f.state().items[0].quantity).toBe(50); expect(f.state().items[0].batchId).toBeNull();
   });
   it("limits by PO rows, keeps identical catalog items separate, and reuses the same empty bundle number", async () => {

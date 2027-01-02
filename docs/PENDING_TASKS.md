@@ -159,26 +159,6 @@
 ---
 
 
-### 2026-09-02 — Annual Reset لترقيم PR ومراجعة PB قبل 2027
-**تحديث 2027-01-02** اعتمد صاحب المشروع تسلسل PR السنوي فقط. أُنجز الكود محليًا وأنشأ المسؤول عدّاد السنوات في cmms يدويًا. تبقى حزم PB مؤجلة حتى اعتماد مستقل. يصف ما يلي الوضع قبل هذا التحديث.
-
-**من طلبها:** صاحب المشروع — بعد إغلاق مشكلة تكرار PR واعتماد العداد الذري الحالي.
-
-**الوضع الحالي:**
-- PR numbering أصبح ذريًا عبر `purchase_order_number_counter` + `UNIQUE` على `purchase_orders.poNumber`.
-- Live verification نجح على `PR-2026-0471` ثم `PR-2026-0472` بعد Railway deployment.
-- العداد الحالي Global `AUTO_INCREMENT`، لذلك Prefix السنة يتغير لكن التسلسل الرقمي لا يعود تلقائيًا إلى `0001`.
-- `purchase_package_number_counter` يستخدم النمط العالمي نفسه ويجب مراجعته ضمن نفس المهمة إذا كان المطلوب `PB-2027-00001`.
-
-**المطلوب مستقبلًا:** تصميم Year-Aware atomic counter أو حل مكافئ قبل 2027، مع الحفاظ على UNIQUE وعدم Renumbering للسجلات التاريخية.
-
-**الحدود:** لا تنفيذ الآن؛ لا حذف counter rows؛ لا `ALTER AUTO_INCREMENT` عشوائي؛ لا تغيير Workflow. أي SQL على Live DB يكون أمرًا واحدًا فقط بعد فحص الواقع.
-
-**الحالة:** ⏸️ **DEFERRED / REVIEW BEFORE 2027 / DO NOT AUTO-IMPLEMENT.**
-
-**المرجع:** `docs/CMMS_PURCHASE_NUMBERING_ANNUAL_RESET_DEFERRED_2026-09-02.md`.
-
----
 
 ### 2026-09-02 — Purchase Package Grouping Hardening Review (غير حاجب)
 **السياق:** مراجعة المصدر بعد نجاح Runtime UAT للحزم. لا يوجد عطل Runtime مثبت، ولم يوافق صاحب المشروع على تغيير جديد.
@@ -704,6 +684,30 @@ React مشترك (`MultiDepartmentTriageFields` مثلًا) يستحق جلسة 
 
 ## ✅ مهام مُنجَزة (تاريخ كامل)
 
+### مركز ترقيم المستندات السنوي — مكتمل محليًا وبانتظار النشر
+
+اعتمد صاحب المشروع توحيد الترقيم، وأنشأ يدويًا جدول document_year_sequences وتحقق من تعريفه على cmms. توثيق النطاق والقبول في docs/annual-numbering/README.md. يصف السجل التالي قرار التأجيل السابق.
+
+### 2026-09-02 — Annual Reset لترقيم PR ومراجعة PB قبل 2027
+**تحديث 2027-01-02** اعتمد صاحب المشروع تسلسل PR السنوي فقط. أُنجز الكود محليًا وأنشأ المسؤول عدّاد السنوات في cmms يدويًا. تبقى حزم PB مؤجلة حتى اعتماد مستقل. يصف ما يلي الوضع قبل هذا التحديث.
+
+**من طلبها:** صاحب المشروع — بعد إغلاق مشكلة تكرار PR واعتماد العداد الذري الحالي.
+
+**الوضع الحالي:**
+- PR numbering أصبح ذريًا عبر `purchase_order_number_counter` + `UNIQUE` على `purchase_orders.poNumber`.
+- Live verification نجح على `PR-2026-0471` ثم `PR-2026-0472` بعد Railway deployment.
+- العداد الحالي Global `AUTO_INCREMENT`، لذلك Prefix السنة يتغير لكن التسلسل الرقمي لا يعود تلقائيًا إلى `0001`.
+- `purchase_package_number_counter` يستخدم النمط العالمي نفسه ويجب مراجعته ضمن نفس المهمة إذا كان المطلوب `PB-2027-00001`.
+
+**المطلوب مستقبلًا:** تصميم Year-Aware atomic counter أو حل مكافئ قبل 2027، مع الحفاظ على UNIQUE وعدم Renumbering للسجلات التاريخية.
+
+**الحدود:** لا تنفيذ الآن؛ لا حذف counter rows؛ لا `ALTER AUTO_INCREMENT` عشوائي؛ لا تغيير Workflow. أي SQL على Live DB يكون أمرًا واحدًا فقط بعد فحص الواقع.
+
+**الحالة:** ⏸️ **DEFERRED / REVIEW BEFORE 2027 / DO NOT AUTO-IMPLEMENT.**
+
+**المرجع:** `docs/CMMS_PURCHASE_NUMBERING_ANNUAL_RESET_DEFERRED_2026-09-02.md`.
+
+
 ### 2026-12-03 — تصحيح تصنيف الإغلاق والتأكيد — ✅ نُفّذ محليًا
 
 - صُححت «أعمالك» وشارة الأب وتقارير الشهرية والأقسام ودورة الصيانة وأداء الفني، مع شروط الإحصاءات القديمة الأربعة. مرحلة التأكيد باقية؛ لا تغيير للورك فلو أو صلاحيات أو بيانات.
@@ -940,7 +944,9 @@ technician ← المسنَد له). **نفس فجوة "القائمة مقيّ�
 - **Historical stop at 5.4.1 closure:** Main Phase 5 = IN PROGRESS; 5.4 = IN PROGRESS; 5.4.2 was NOT STARTED then. This checkpoint is superseded by the 5.4.2 implementation entry below.
 - References: `docs/CMMS_PHASE5_STEP4_INVENTORY_RECONCILIATION_APPROVED_SCOPE_2026-08-23.md` + `docs/CMMS_PHASE5_STEP4_1_INVENTORY_INTEGRITY_RULES_CLOSURE_2026-08-23.md`.
 
-### Deferred — Centralized Document Numbering Service / Engine
+### Centralized Document Numbering Service / Engine — سجل قرار التأجيل السابق
+
+**تحديث** نُفّذ محليًا بموافقة صاحب المشروع. راجع docs/annual-numbering/README.md. ما يلي يوثّق الحالة قبل الموافقة.
 
 - **Status:** DOCUMENTED / DEFERRED.
 - الهدف: توحيد allocation policy لاحقًا لكل document families بدل إضافة حلول جزئية لكل Prefix.

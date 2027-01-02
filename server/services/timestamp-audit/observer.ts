@@ -461,7 +461,7 @@ function externalDocument(
 ) {
   if (!reference) return;
   if (key === "poNumber")
-    return /^PR-\d{4}-\d+$/.test(reference) ? reference : undefined;
+    return /^PR-(?:\d{4}-\d+|\d{2}-\d{3,10})$/.test(reference) ? reference : undefined;
   const expected =
     key === "exitDocumentNumber"
       ? "OUT"
@@ -470,6 +470,8 @@ function externalDocument(
         : key === "handoverDocumentNumber"
           ? "HND"
           : undefined;
+  // For compact codes the store verifies the job association in the INSERT.
+  if (expected && /^EXT-(OUT|RET|HND)-\d{2}-\d{3,10}$/.exec(reference)?.[1] === expected) return reference;
   const match = /^EXT-(OUT|RET|HND)-\d{4}-(\d+)$/.exec(reference);
   if (match && match[1] === expected && Number(match[2]) === jobId)
     return reference;

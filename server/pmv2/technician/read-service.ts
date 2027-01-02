@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { pmv2ExecutionActor, pmv2ExecutionActorCondition, pmv2ExecutionTeamCondition } from "../security/execution-access";
 import { and, asc, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import {
@@ -47,7 +48,7 @@ export class Pmv2TechnicianReadService {
     const query = db
       .select({
         id: pmv2Tasks.id,
-        taskNumber: pmv2Tasks.taskNumber,
+        taskNumber: pmv2TaskReference,
         dueDate: pmv2Tasks.dueDate,
         status: pmv2Tasks.status,
         teamId: pmv2Tasks.teamId,
@@ -95,6 +96,7 @@ export class Pmv2TechnicianReadService {
       .groupBy(
         pmv2Tasks.id,
         pmv2Tasks.taskNumber,
+        pmv2Tasks.displayNumber,
         pmv2Tasks.dueDate,
         pmv2Tasks.status,
         pmv2Tasks.teamId,

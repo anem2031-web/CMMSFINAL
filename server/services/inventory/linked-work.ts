@@ -139,7 +139,7 @@ export async function loadLinkedWork(
         ...(await rows(
           db,
           sql`SELECT k.purchaseOrderItemId AS purchaseItemId,k.id AS linkId,k.materialRequestItemId AS needId,
-        k.linkedQuantity,n.requestedQuantity,n.issuedToTeamQuantity AS issuedQuantity,n.unitSnapshot,n.status AS needStatus,t.taskNumber
+        k.linkedQuantity,n.requestedQuantity,n.issuedToTeamQuantity AS issuedQuantity,n.unitSnapshot,n.status AS needStatus,COALESCE(t.displayNumber,t.taskNumber) AS taskNumber
         FROM pmv2_material_purchase_links k JOIN pmv2_material_request_items n ON n.id=k.materialRequestItemId
         JOIN pmv2_material_requests r ON r.id=n.requestId JOIN pmv2_task_items ti ON ti.id=r.taskItemId
         JOIN pmv2_tasks t ON t.id=ti.taskId WHERE k.purchaseOrderItemId IN (${ids(purchaseChunk)}) ORDER BY k.id`

@@ -7,7 +7,7 @@ export function deletedOrderReply(actorId: number, orderId: number, order: { id:
   const reply = { success: true };
   if (process.env.TIMESTAMP_AUDIT_ENABLED === "true" && order.id === orderId &&
       Number.isSafeInteger(orderId) && orderId > 0 && typeof order.poNumber === "string" &&
-      order.poNumber.length <= 120 && /^PR-\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(order.poNumber)) {
+      order.poNumber.length <= 120 && /^PR-(?:\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*|\d{2}-\d{3,10})$/.test(order.poNumber)) {
     references.set(reply, { actorId, orderId, number: order.poNumber });
   }
   return reply;

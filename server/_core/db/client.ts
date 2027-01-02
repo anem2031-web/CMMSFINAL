@@ -1,3 +1,4 @@
+import { runDocumentTransaction } from "../../services/document-save";
 // ============================================================
 // db/client.ts — اتصال قاعدة البيانات (Pool) والمعاملات
 // (مُقسَّم من db.ts الأصلي حسب المجال الوظيفي)
@@ -76,7 +77,11 @@ export async function getDb() {
       // the database is ready or allowing background jobs to start.
       await candidatePool.query("SELECT 1");
       _pool = candidatePool;
-      _db = drizzle(guardObserverSqlClient(candidatePool) as any);
+      const db = drizzle(guardObserverSqlClient(candidatePool) as any);
+      const transact = db.transaction.bind(db);
+      // Preserve driver options and the observer guard on every fresh transaction.
+      db.transaction = (work, config) => runDocumentTransaction(fn => transact(fn, config), work);
+      _db = db;
       console.log("[Database] Secure connection verified");
       return _db;
     } catch (error) {

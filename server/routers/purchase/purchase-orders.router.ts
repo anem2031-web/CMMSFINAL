@@ -1652,10 +1652,10 @@ export const purchaseOrdersRouter = router({
     // ثم تُترك أو تُحذف كانت تستهلك/تحجز رقمًا حقيقيًا من تسلسل PR-YYYY-NNNN
     // بلا داعٍ. الآن يُستدعى مولّد مستقل ببادئة مختلفة (DFT-)؛ الرقم الرسمي لا
     // يُخصَّص إلا عند submitDraft. راجع docs/PO_DRAFT_INDEPENDENT_NUMBERING.md.
-    const poNumber = await db.getNextDraftNumber();
     // ✅ إصلاح حرج #5: نفس مبدأ create() — إنشاء الرأس والبنود معاً ضمن معاملة واحدة
-    const poId = await db.withTransaction(async (tx: any) => {
+    const { poId, poNumber } = await db.withTransaction(async (tx: any) => {
       await assertPurchaseCatalogBaseUnits(tx, input.items);
+      const poNumber = await db.getNextDraftNumber(tx);
       const idea = input.fromIdeaId ? await prepareIdeaExecution(tx, input.fromIdeaId, ctx.user, purchaseContext) : null;
       const newPoId = await db.createPurchaseOrder({
         poNumber,
@@ -1669,7 +1669,7 @@ export const purchaseOrdersRouter = router({
       const itemsData = input.items.map((item, index) => ({ ...item, ...itemContexts[index], ...resolvePurchaseItemNeedTiming(item), purchaseOrderId: newPoId!, status: "pending" }));
       await db.createPOItems(itemsData, tx);
       if (idea) await linkCreatedExecution(tx, idea, "purchase", Number(newPoId), ctx.user.id);
-      return newPoId;
+      return { poId: newPoId, poNumber };
     });
 
     // ترجمة الأصناف في الخلفية

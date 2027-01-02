@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../document-numbering";
 import { sql } from "drizzle-orm";
 import { approvedEmptyStock } from "../inventory/future-issue-unit";
 import { assertNoLinkedWork } from "../inventory/linked-work";
@@ -136,7 +137,7 @@ export class OperationalIssueService {
       }
       const inserted = await tx.execute(sql`INSERT INTO operational_issue_orders (createdById,collectorId,siteId,sectionId,reason,operationKey,requestFingerprint,status) VALUES (${actor.id},${input.collectorId},${input.siteId},${input.sectionId},${input.reason},${input.operationKey},${requestFingerprint},'pending')`);
       const id = Number(inserted[0].insertId); if (!id) throw new Error("تعذر إنشاء أمر الصرف");
-      const orderNumber = `OPR-${new Date().getFullYear()}-${String(id).padStart(6, "0")}`;
+      const orderNumber = await allocateDocumentNumber(tx, "OPR");
       await tx.execute(sql`UPDATE operational_issue_orders SET orderNumber=${orderNumber} WHERE id=${id}`);
       for (const item of catalog) await tx.execute(sql`INSERT INTO operational_issue_items (orderId,catalogItemId,itemName,unit,quantity) VALUES (${id},${Number(item.id)},${item.nameAr || item.nameEn},${item.unit},${item.quantity})`);
       await this.audit(tx, actor.id, id, "operational_issue_created");

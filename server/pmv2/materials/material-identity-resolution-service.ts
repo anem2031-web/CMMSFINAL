@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { and, desc, eq, ne, notInArray, sql } from "drizzle-orm";
 import {
   pmv2ItemActions,
@@ -124,7 +125,7 @@ async function loadUnlistedContext(db: any, requestItemId: number) {
       teamWarehouseId: pmv2MaterialRequests.teamWarehouseId,
       taskItemTitle: pmv2TaskItems.titleSnapshot,
       taskId: pmv2Tasks.id,
-      taskNumber: pmv2Tasks.taskNumber,
+      taskNumber: pmv2TaskReference,
       taskStatus: pmv2Tasks.status,
       itemStatus: pmv2TaskItems.status,
       itemResult: pmv2TaskItems.result,

@@ -1,3 +1,4 @@
+import { transientNumberConflict, waitForNumberRetry } from "../document-save.ts";
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { normalizeSupplierVat } from "../../../shared/purchase-receipt-totals.ts";
@@ -119,7 +120,7 @@ async function saveDetails(tx: CustodyTx, statementId: number, by: User, data: S
 function retryable(error: unknown) {
   const e = error as { code?: string; errno?: number; message?: string; cause?: unknown };
   const cause = (e?.cause ?? e) as typeof e;
-  return cause?.code === "ER_LOCK_DEADLOCK" || cause?.errno === 1213 ||
+  return transientNumberConflict(error) ||
     (cause?.errno === 1062 && /uq_custody_(delegate_code|idempotency)/i.test(cause.message ?? ""));
 }
 
@@ -153,6 +154,7 @@ export async function issueCustodyStatement(port: CustodyIssuePort, actor: Actor
       });
     } catch (error) {
       if (attempt >= 3 || !retryable(error)) throw error;
+      await waitForNumberRetry(attempt);
     }
   }
 }

@@ -37,24 +37,24 @@ export function warehouseDocumentLinks(source: WarehouseDocumentSource): SQL {
     INNER JOIN ticket_team_assignments a ON a.id=n.assignmentId
     INNER JOIN tickets t ON t.id=a.ticketId`;
   return sql`
-    SELECT d.id AS deliveryId,t.taskNumber AS referenceNumber,i.titleSnapshot AS referenceTitle
+    SELECT d.id AS deliveryId,COALESCE(t.displayNumber,t.taskNumber) AS referenceNumber,i.titleSnapshot AS referenceTitle,t.taskNumber AS technicalNumber
     FROM material_execution_cost_contexts c
     INNER JOIN delivery_documents d ON d.inventoryTransactionId=c.inventoryTransactionId
     INNER JOIN pmv2_task_items i ON i.id=c.executionItemId AND i.taskId=c.executionId
     INNER JOIN pmv2_tasks t ON t.id=i.taskId WHERE c.executionSource='pmv2'
     UNION
-    SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(a.note) THEN a.note ELSE '{}' END,'$.deliveryDocumentId')) AS UNSIGNED),t.taskNumber,i.titleSnapshot
+    SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(CASE WHEN JSON_VALID(a.note) THEN a.note ELSE '{}' END,'$.deliveryDocumentId')) AS UNSIGNED),COALESCE(t.displayNumber,t.taskNumber),i.titleSnapshot,t.taskNumber
     FROM pmv2_item_actions a
     INNER JOIN pmv2_task_items i ON i.id=a.taskItemId
     INNER JOIN pmv2_tasks t ON t.id=i.taskId
     WHERE a.action IN ('material_issue_linked','material_issue_link_pending')
     UNION
-    SELECT u.deliveryDocumentId,t.taskNumber,i.titleSnapshot
+    SELECT u.deliveryDocumentId,COALESCE(t.displayNumber,t.taskNumber),i.titleSnapshot,t.taskNumber
     FROM pmv2_material_usages u
     INNER JOIN pmv2_task_items i ON i.id=u.taskItemId
     INNER JOIN pmv2_tasks t ON t.id=i.taskId
     UNION
-    SELECT bi.deliveryDocumentId,t.taskNumber,i.titleSnapshot
+    SELECT bi.deliveryDocumentId,COALESCE(t.displayNumber,t.taskNumber),i.titleSnapshot,t.taskNumber
     FROM warehouse_issue_batch_items bi
     INNER JOIN pmv2_material_request_items ri ON ri.id=bi.referenceId
     INNER JOIN pmv2_material_requests r ON r.id=ri.requestId
@@ -119,11 +119,24 @@ export function createWarehouseRequestDocumentService(deps: {
     async page(actor: Actor, input: WarehouseDocumentPageInput) {
       const db = await current(actor);
       const needle = input.search.trim().toLowerCase().replace(/[٠-٩]/g, x => String(x.charCodeAt(0) - 0x0660)).replace(/[۰-۹]/g, x => String(x.charCodeAt(0) - 0x06f0));
+      // Search the scheduling identity as well, without printing it alongside the display number.
+      const searchPm = input.source === "pmv2" && !!needle;
+      const pmHits = searchPm ? sql`, pm_hits AS (
+        SELECT DISTINCT deliveryId FROM links WHERE LOCATE(${needle},LOWER(technicalNumber))>0
+      )` : sql``;
+      const pmMatch = searchPm ? sql`
+        OR (kind='delivery' AND id IN (SELECT deliveryId FROM pm_hits))
+        OR (kind='return' AND id IN (SELECT rd.id FROM pm_hits h
+          INNER JOIN warehouse_returns wr ON wr.sourceDeliveryDocumentId=h.deliveryId
+          INNER JOIN return_documents rd ON rd.returnId=wr.id))
+        OR (kind='warehouse_issue' AND id IN (SELECT bi.batchId FROM pm_hits h
+          INNER JOIN warehouse_issue_batch_items bi ON bi.deliveryDocumentId=h.deliveryId))` : sql``;
       const predicate = needle ? sql`(LOCATE(${needle},LOWER(CONCAT_WS(' ',number,itemName,recipientName,issuerName,warehouseName,lotCode,referenceNumber,referenceTitle)))>0
+        ${pmMatch}
         OR (kind='warehouse_issue' AND EXISTS (SELECT 1 FROM warehouse_issue_batch_items bi
           LEFT JOIN refs r ON r.deliveryId=bi.deliveryDocumentId WHERE bi.batchId=documents.id
           AND LOCATE(${needle},LOWER(CONCAT_WS(' ',bi.itemName,bi.deliveryNumber,bi.lotCode,bi.referenceNumber,r.referenceNumber,r.referenceTitle)))>0)))` : sql`1=1`;
-      const prefix = warehouseDocumentQuery(input.source);
+      const prefix = sql`${warehouseDocumentQuery(input.source)}${pmHits}`;
       const [count] = await rows(db, sql`${prefix} SELECT COUNT(*) AS total FROM documents WHERE ${predicate}`);
       const total = Number(count.total), pageSize = Math.min(50, Math.max(1, input.pageSize));
       const page = Math.min(Math.max(1, input.page), Math.max(1, Math.ceil(total / pageSize)));

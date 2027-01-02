@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { pmv2ExecutionActor, pmv2ExecutionActorCondition, pmv2ExecutionTeamCondition } from "../security/execution-access";
 import { canRoleExecuteAllPmv2Teams } from "../../../shared/roles";
 import { observerReadActorRole } from "../../_core/authz/observer-read-scope";
@@ -129,7 +130,7 @@ export class Pmv2TechnicianMaterialAttentionService {
         note: pmv2ItemActions.note,
         performedById: pmv2ItemActions.performedById,
         taskId: pmv2Tasks.id,
-        taskNumber: pmv2Tasks.taskNumber,
+        taskNumber: pmv2TaskReference,
         dueDate: pmv2Tasks.dueDate,
         taskItemId: pmv2TaskItems.id,
         taskItemTitle: pmv2TaskItems.titleSnapshot,

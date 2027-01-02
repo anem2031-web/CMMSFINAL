@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { canUserExecuteAllPmv2Teams, pmv2ExecutionActor, pmv2ExecutionActorCondition, pmv2ExecutionTeamCondition } from "../security/execution-access";
 import { isPmv2SimplifiedEnabled } from "../simplified/feature";
 import { listPmv2Members } from "../security/team-membership-list";
@@ -72,6 +73,7 @@ type RequirementContext = MaterialRouteDecisionSnapshot & {
   visitId: number;
   taskId: number;
   taskNumber: string;
+  technicalTaskNumber: string;
   taskStatus: string;
   programTargetId: number;
   taskItemId: number;
@@ -250,7 +252,7 @@ async function loadRequirementByRouteAction(db: any, routeDecisionActionId: numb
     visitId: pmv2ItemActions.visitId,
     note: pmv2ItemActions.note,
     taskId: pmv2Tasks.id,
-    taskNumber: pmv2Tasks.taskNumber,
+    taskNumber: pmv2TaskReference, technicalTaskNumber: pmv2Tasks.taskNumber,
     taskStatus: pmv2Tasks.status,
     programTargetId: pmv2Tasks.programTargetId,
     taskItemId: pmv2TaskItems.id,
@@ -277,7 +279,7 @@ async function loadRequirementByRouteAction(db: any, routeDecisionActionId: numb
     requesterUserId: Number(row.requesterUserId),
     visitId: Number(row.visitId),
     taskId: Number(row.taskId),
-    taskNumber: String(row.taskNumber),
+    taskNumber: String(row.taskNumber), technicalTaskNumber: row.technicalTaskNumber,
     taskStatus: String(row.taskStatus),
     programTargetId: Number(row.programTargetId),
     taskItemId: Number(row.taskItemId),
@@ -596,7 +598,7 @@ export class Pmv2TeamIssueHandoffService {
     const routeRows = await db.select({
       requestCreatedAt: pmv2ItemActions.createdAt, requestCreatorName: users.name,
       actionId: pmv2ItemActions.id, requesterUserId: pmv2ItemActions.performedById, visitId: pmv2ItemActions.visitId, note: pmv2ItemActions.note,
-      taskId: pmv2Tasks.id, taskNumber: pmv2Tasks.taskNumber, taskStatus: pmv2Tasks.status, programTargetId: pmv2Tasks.programTargetId,
+      taskId: pmv2Tasks.id, taskNumber: pmv2TaskReference, technicalTaskNumber: pmv2Tasks.taskNumber, taskStatus: pmv2Tasks.status, programTargetId: pmv2Tasks.programTargetId,
       taskItemId: pmv2TaskItems.id, taskItemTitle: pmv2TaskItems.titleSnapshot, itemStatus: pmv2TaskItems.status, itemResult: pmv2TaskItems.result,
       teamId: pmv2Tasks.teamId, teamCode: pmv2Teams.code, teamWarehouseId: pmv2Teams.warehouseId,
     }).from(pmv2ItemActions)
@@ -618,7 +620,7 @@ export class Pmv2TeamIssueHandoffService {
       latest.set(key, {
         requestCreatedAt: row.requestCreatedAt, requestCreatorName: row.requestCreatorName,
         ...snapshot, routeDecisionActionId: Number(row.actionId), requesterUserId: Number(row.requesterUserId), visitId: Number(row.visitId),
-        taskId: Number(row.taskId), taskNumber: String(row.taskNumber), taskStatus: String(row.taskStatus), programTargetId: Number(row.programTargetId),
+        taskId: Number(row.taskId), taskNumber: String(row.taskNumber), technicalTaskNumber: row.technicalTaskNumber, taskStatus: String(row.taskStatus), programTargetId: Number(row.programTargetId),
         taskItemId: Number(row.taskItemId), taskItemTitle: String(row.taskItemTitle), itemStatus: String(row.itemStatus), itemResult: String(row.itemResult),
         teamId: Number(row.teamId), teamCode: String(row.teamCode),
       });
@@ -722,7 +724,7 @@ export class Pmv2TeamIssueHandoffService {
         requestCreatorName: requirement.materialRequestItemId ? materialRequestById.get(requirement.materialRequestItemId)?.requestCreatorName ?? null : requirement.requestCreatorName ?? null,
         routeDecisionActionId: requirement.routeDecisionActionId,
         materialRequestItemId: requirement.materialRequestItemId,
-        taskId: requirement.taskId, taskNumber: requirement.taskNumber, taskItemId: requirement.taskItemId, taskItemTitle: requirement.taskItemTitle,
+        taskId: requirement.taskId, taskNumber: requirement.taskNumber, technicalTaskNumber: requirement.technicalTaskNumber, taskItemId: requirement.taskItemId, taskItemTitle: requirement.taskItemTitle,
         teamId: requirement.teamId, teamCode: requirement.teamCode, warehouseId: requirement.teamWarehouseId,
         catalogItemId: requirement.catalogItemId, itemName: catalog?.nameAr || requirement.itemNameSnapshot, itemCode: catalog?.code || null,
         unit: requirement.unit, requiredQuantity: requirement.requestedQuantity, issuedQuantity, remainingQuantity,
@@ -1151,7 +1153,7 @@ export class Pmv2TeamIssueHandoffService {
   async listPendingReturns() {
     const db = await requireDb();
     const declarations = await db.select({ id: pmv2ItemActions.id, taskItemId: pmv2ItemActions.taskItemId, visitId: pmv2ItemActions.visitId, note: pmv2ItemActions.note,
-      teamId: pmv2Tasks.teamId, taskNumber: pmv2Tasks.taskNumber, taskItemTitle: pmv2TaskItems.titleSnapshot })
+      teamId: pmv2Tasks.teamId, taskNumber: pmv2TaskReference, technicalTaskNumber: pmv2Tasks.taskNumber, taskItemTitle: pmv2TaskItems.titleSnapshot })
       .from(pmv2ItemActions).innerJoin(pmv2TaskItems, eq(pmv2TaskItems.id, pmv2ItemActions.taskItemId)).innerJoin(pmv2Tasks, eq(pmv2Tasks.id, pmv2TaskItems.taskId))
       .where(eq(pmv2ItemActions.action, MATERIAL_CONSUMPTION_DECLARED_ACTION)).orderBy(desc(pmv2ItemActions.id));
     const result: any[] = [];
@@ -1183,7 +1185,7 @@ export class Pmv2TeamIssueHandoffService {
       const catalog = (await currentCatalogAdapter.getItemsByIds([declaration.catalogItemId]))[0];
       const recipientId = issues[0]?.note.recipientUserId || null;
       const recipientRows = recipientId ? await db.select({ name: users.name }).from(users).where(eq(users.id, recipientId)).limit(1) : [];
-      result.push({ declarationActionId: Number(row.id), teamId: row.teamId, taskNumber: row.taskNumber, taskItemTitle: row.taskItemTitle,
+      result.push({ declarationActionId: Number(row.id), teamId: row.teamId, taskNumber: row.taskNumber, technicalTaskNumber: row.technicalTaskNumber, taskItemTitle: row.taskItemTitle,
         catalogItemId: declaration.catalogItemId, itemName: catalog?.nameAr || `#${declaration.catalogItemId}`, itemCode: catalog?.code || null, unit: declaration.unit,
         issuedQuantity: declaration.issuedQuantity, usedQuantity: declaration.usedQuantity, toReturnQuantity: declaration.toReturnQuantity,physicalMode:!!declaration.physicalMode,
         physicalUsages:declaration.physicalMode ? issues.map((issue:any)=>({deliveryDocumentId:issue.note.deliveryDocumentId,itemName:issue.note.replacementItemName||catalog?.nameAr,lotCode:issue.note.lotCode,unit:issue.note.unit,usedQuantity:Number(declaredPhysical?.get(issue.note.deliveryDocumentId)||0)})) : [],
@@ -1212,7 +1214,7 @@ export class Pmv2TeamIssueHandoffService {
       if (!actor || Number(actor.isActive) !== 1 || !["warehouse", "admin", "owner"].includes(actor.role)) {
         throw new Pmv2TeamIssueHandoffError("تأكيد استلام المرتجع متاح للمستودع فقط");
       }
-      const [source] = await tx.select({ taskItemId: pmv2ItemActions.taskItemId, visitId: pmv2ItemActions.visitId, note: pmv2ItemActions.note, taskNumber: pmv2Tasks.taskNumber })
+      const [source] = await tx.select({ taskItemId: pmv2ItemActions.taskItemId, visitId: pmv2ItemActions.visitId, note: pmv2ItemActions.note, taskNumber: pmv2TaskReference })
         .from(pmv2ItemActions).innerJoin(pmv2TaskItems, eq(pmv2TaskItems.id, pmv2ItemActions.taskItemId))
         .innerJoin(pmv2Tasks, eq(pmv2Tasks.id, pmv2TaskItems.taskId))
         .where(and(eq(pmv2ItemActions.id, input.declarationActionId), eq(pmv2ItemActions.taskItemId, taskItemId), eq(pmv2ItemActions.action, MATERIAL_CONSUMPTION_DECLARED_ACTION))).limit(1);

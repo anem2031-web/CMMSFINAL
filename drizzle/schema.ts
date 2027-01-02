@@ -1,4 +1,4 @@
-import { mysqlTable, mysqlSchema, AnyMySqlColumn, bigint, int, varchar, char, timestamp, datetime, decimal, text, mysqlEnum, index, uniqueIndex, json, foreignKey, date, smallint, tinyint } from "drizzle-orm/mysql-core"
+import { mysqlTable, primaryKey, mysqlSchema, AnyMySqlColumn, bigint, int, varchar, char, timestamp, datetime, decimal, text, mysqlEnum, index, uniqueIndex, json, foreignKey, date, smallint, tinyint } from "drizzle-orm/mysql-core"
 import { sql } from "drizzle-orm"
 export { pscmDraftPricing } from "./pscm-draft-pricing";
 
@@ -2142,9 +2142,21 @@ export const purchaseOrderYearSequences = mysqlTable("purchase_order_year_sequen
 	lastNumber: int({ unsigned: true }).notNull(),
 });
 
-// [PB] عدّاد ترقيم مستقل للحزمة (2026-08-29). AUTO_INCREMENT بقاعدة
-// البيانات هو ضامن التفرّد — لا SELECT MAX الذي يعيد استخدام الرقم بعد
-// الحذف. مربوط فعليًا بالكود من أول استخدام.
+export const documentSaveRequests = mysqlTable("document_save_requests", {
+	actorId: int().notNull(),
+	requestKey: char({ length: 36 }).notNull(),
+	actionCode: varchar({ length: 160 }).notNull(),
+	documentNumber: varchar({ length: 50 }).notNull(),
+	createdAt: datetime({ fsp: 3 }).default(sql`CURRENT_TIMESTAMP(3)`).notNull(),
+}, table => [primaryKey({ columns: [table.actorId, table.requestKey] })]);
+
+export const documentYearSequences = mysqlTable("document_year_sequences", {
+	series: varchar({ length: 16 }).notNull(),
+	sequenceYear: smallint({ unsigned: true }).notNull(),
+	lastNumber: int({ unsigned: true }).notNull(),
+}, table => [primaryKey({ columns: [table.series, table.sequenceYear] })]);
+
+// Retain old PB reservations, including numbers of deleted packages.
 export const purchasePackageNumberCounter = mysqlTable("purchase_package_number_counter", {
 	id: int().autoincrement().notNull(),
 	year: int().notNull(),
@@ -3337,11 +3349,13 @@ export const pmv2Tasks = mysqlTable("pmv2_tasks", {
 	programTargetId: int().notNull().references(() => pmv2ProgramTargets.id, { onDelete: "restrict", onUpdate: "restrict" }),
 	teamId: int().notNull().references(() => pmv2Teams.id, { onDelete: "restrict", onUpdate: "restrict" }),
 	taskNumber: varchar({ length: 50 }).notNull(),
+	displayNumber: varchar({ length: 20 }),
 	dueDate: date({ mode: 'string' }).notNull(),
 	status: mysqlEnum(['pending','in_progress','waiting_material','waiting_ticket','ready_to_complete','completed','cancelled']).default('pending').notNull(),
 },
 (table) => [
 	uniqueIndex("uq_pmv2_tasks_task_number").on(table.taskNumber),
+	uniqueIndex("uq_pmv2_tasks_display_number").on(table.displayNumber),
 	uniqueIndex("uq_pmv2_tasks_generation").on(table.programId, table.programTargetId, table.dueDate),
 	index("idx_pmv2_tasks_program").on(table.programId),
 	index("idx_pmv2_tasks_program_target").on(table.programTargetId),

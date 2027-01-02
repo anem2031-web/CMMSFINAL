@@ -1,3 +1,4 @@
+import { reserveDocumentNumber, allocateDocumentNumber } from "../../services/document-numbering";
 import { readScopeChunks } from "../authz/read-batch";
 import { APP_ROLE, isDelegateRole } from "../../../shared/roles";
 import { TRPCError } from "@trpc/server";
@@ -36,23 +37,18 @@ import {
   type InsertTicketConfirmation,
   deliveryDocuments,
   returnDocuments,
-  deliveryNumberCounter,
   itemBarcodeCounter,
   disposalOperations,
   disposalItems,
-  disposalNumberCounter,
   poPricingBatches,
   type InsertPOPricingBatch,
   inventoryCountOperations,
   inventoryCountItems,
   inventorySettlements,
   inventorySettlementItems,
-  inventoryCountNumberCounter,
-  inventorySettlementNumberCounter,
   externalMaintenanceJobs,
   catalogItems,
   purchasePackages,
-  purchasePackageNumberCounter,
   purchasePackageSubmissions,
   centerCategories,
 } from "../../../drizzle/schema";
@@ -381,20 +377,8 @@ export { getNextPONumber } from "../../services/purchase-order-number";
  * يُستبدَل هذا الرقم برقم رسمي حقيقي عبر getNextPONumber عند submitDraft فقط —
  * راجع purchase-orders.router.ts::submitDraft.
  */
-export async function getNextDraftNumber() {
-  const db = await getDb();
-  if (!db) return "DFT-2026-0001";
-  const year = new Date().getFullYear();
-  const prefix = `DFT-${year}-`;
-  const result = await db
-    .select({ poNumber: purchaseOrders.poNumber })
-    .from(purchaseOrders)
-    .where(like(purchaseOrders.poNumber, `${prefix}%`))
-    .orderBy(desc(purchaseOrders.id))
-    .limit(1);
-  if (!result[0]?.poNumber) return `${prefix}0001`;
-  const lastNum = parseInt(result[0].poNumber.replace(prefix, "")) || 0;
-  return `${prefix}${String(lastNum + 1).padStart(4, "0")}`;
+export async function getNextDraftNumber(tx?: any) {
+  return tx ? allocateDocumentNumber(tx, "DFT") : reserveDocumentNumber(await getDb(), "DFT");
 }
 
 export async function createPurchaseOrder(data: any, tx?: any) {
@@ -1742,22 +1726,8 @@ export async function getPOItemsForPOs(poIds: number[]) {
 // معايير القبول 1-16.
 // ============================================================
 
-/**
- * توليد رقم الحزمة التالي عبر عدّاد مستقل (INSERT فيُرجِع insertId) —
- * لا يعتمد على SELECT MAX الذي يعيد استخدام الرقم بعد الحذف (نفس السبب
- * الذي وثّقناه سابقًا في مشكلة ترقيم البلاغات الحقيقية بالإنتاج).
- * بخلاف ticket_number_counter (أُنشئ جدوله ولم يُربط فعليًا بالكود قط)،
- * هذه الدالة تكتب فعليًا في purchase_package_number_counter من أول استخدام.
- */
 export async function getNextPurchasePackageNumber(tx?: any): Promise<string> {
-  const db = tx || await getDb();
-  const year = new Date().getFullYear();
-  if (!db) return `PB-${year}-00001`;
-  const result: any = await db
-    .insert(purchasePackageNumberCounter)
-    .values({ year });
-  const seq = Number(result[0]?.insertId ?? 0);
-  return `PB-${year}-${String(seq).padStart(5, "0")}`;
+  return tx ? allocateDocumentNumber(tx, "PB") : reserveDocumentNumber(await getDb(), "PB");
 }
 
 /**
@@ -1774,20 +1744,22 @@ export async function createPurchasePackage(
   const db = await getDb();
   if (!db || orderIds.length === 0) return null;
 
-  const packageNumber = await getNextPurchasePackageNumber();
-  const result: any = await db.insert(purchasePackages).values({
-    packageNumber,
-    createdById,
-    notes: notes || null,
+  return db.transaction(async tx => {
+    const packageNumber = await getNextPurchasePackageNumber(tx);
+    const result: any = await tx.insert(purchasePackages).values({
+      packageNumber,
+      createdById,
+      notes: notes || null,
+    });
+    const packageId = Number(result[0]?.insertId);
+
+    await tx
+      .update(purchaseOrders)
+      .set({ packageId })
+      .where(inArray(purchaseOrders.id, orderIds));
+
+    return { id: packageId, packageNumber };
   });
-  const packageId = Number(result[0]?.insertId);
-
-  await db
-    .update(purchaseOrders)
-    .set({ packageId })
-    .where(inArray(purchaseOrders.id, orderIds));
-
-  return { id: packageId, packageNumber };
 }
 
 export async function getPurchasePackageById(id: number) {

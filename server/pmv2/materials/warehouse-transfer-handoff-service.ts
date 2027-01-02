@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { and, eq, sql } from "drizzle-orm";
 import {
   pmv2ItemActions,
@@ -111,7 +112,7 @@ async function loadRequestItemContext(db: any, requestItemId: number) {
       visitId: pmv2MaterialRequests.visitId,
       teamWarehouseId: pmv2MaterialRequests.teamWarehouseId,
       taskId: pmv2TaskItems.taskId,
-      taskNumber: pmv2Tasks.taskNumber,
+      taskNumber: pmv2TaskReference,
     })
     .from(pmv2MaterialRequestItems)
     .innerJoin(

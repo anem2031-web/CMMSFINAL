@@ -47,7 +47,8 @@ function fixture() {
     CREATE TABLE pmv2_simplified_item_modes(checklistItemId INTEGER PRIMARY KEY REFERENCES pmv2_checklist_items(id),kind TEXT,effectiveOn TEXT);
     CREATE TABLE entity_translations(id INTEGER PRIMARY KEY AUTOINCREMENT,entityType TEXT,entityId INTEGER,fieldName TEXT,languageCode TEXT,translatedText TEXT,translationStatus TEXT,versionNumber INTEGER,approvedById INTEGER,approvedAt TEXT);
     CREATE TABLE translation_versions(id INTEGER PRIMARY KEY AUTOINCREMENT,entityTranslationId INTEGER REFERENCES entity_translations(id),versionNumber INTEGER,translatedText TEXT,translationStatus TEXT,changedById INTEGER,changeReason TEXT);
-    CREATE TABLE pmv2_tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,programId INTEGER REFERENCES pmv2_programs(id),programTargetId INTEGER REFERENCES pmv2_program_targets(id),teamId INTEGER,taskNumber TEXT UNIQUE,dueDate TEXT,status TEXT,UNIQUE(programId,programTargetId,dueDate));
+    CREATE TABLE document_year_sequences(series TEXT,sequenceYear INTEGER,lastNumber INTEGER, PRIMARY KEY(series,sequenceYear));
+    CREATE TABLE pmv2_tasks(id INTEGER PRIMARY KEY AUTOINCREMENT,programId INTEGER REFERENCES pmv2_programs(id),programTargetId INTEGER REFERENCES pmv2_program_targets(id),teamId INTEGER,taskNumber TEXT UNIQUE,displayNumber TEXT UNIQUE,dueDate TEXT,status TEXT,UNIQUE(programId,programTargetId,dueDate));
     CREATE TABLE pmv2_task_items(id INTEGER PRIMARY KEY AUTOINCREMENT,taskId INTEGER REFERENCES pmv2_tasks(id),sourceChecklistItemId INTEGER REFERENCES pmv2_checklist_items(id),titleSnapshot TEXT,sortOrderSnapshot INTEGER,frequencySnapshot TEXT,frequencyValueSnapshot INTEGER,weekdaySnapshot INTEGER,monthDaySnapshot INTEGER,anchorDateSnapshot TEXT,recurrenceLabelSnapshot TEXT,scheduledDate TEXT,status TEXT,result TEXT,UNIQUE(taskId,sourceChecklistItemId,scheduledDate));
     CREATE TABLE pmv2_visits(id INTEGER PRIMARY KEY AUTOINCREMENT,taskId INTEGER REFERENCES pmv2_tasks(id));
     CREATE TABLE pmv2_item_actions(id INTEGER PRIMARY KEY AUTOINCREMENT,taskItemId INTEGER REFERENCES pmv2_task_items(id),visitId INTEGER REFERENCES pmv2_visits(id),action TEXT);
@@ -68,7 +69,9 @@ function fixture() {
     if (/\bON\s+\w+\.\w+\s*=\s*COALESCE\s*\(\s*\(\s*SELECT\b/i.test(query.sql)) {
       throw new Error("TiDB: ON condition doesn't support subqueries yet");
     }
-    const statementText = query.sql.replace(/\s+FOR UPDATE/gi, "").replace(/DATE_FORMAT\(([^,]+),\s*'%Y-%m-%d'\)/gi, "$1");
+    const statementText = query.sql
+      .replace("ON DUPLICATE KEY UPDATE lastNumber=lastNumber","ON CONFLICT(series,sequenceYear) DO NOTHING")
+      .replace(/\s+FOR UPDATE/gi, "").replace(/DATE_FORMAT\(([^,]+),\s*'%Y-%m-%d'\)/gi, "$1");
     const prepared = db.prepare(statementText);
     if (/^\s*(?:SELECT|WITH)\b/i.test(statementText)) return [prepared.all(...query.params as any[])];
     const result = prepared.run(...query.params as any[]);
@@ -130,11 +133,27 @@ describe("simplified PMV2 occurrence writer", () => {
     const first = await writeSimplifiedOccurrencesSql(f.tx, id, "2026-11-07", occurrences);
     const second = await writeSimplifiedOccurrencesSql(f.tx, id, "2026-11-07", occurrences);
     f.db.exec("COMMIT");
+    const task = f.db.prepare("SELECT taskNumber,displayNumber FROM pmv2_tasks").get();
+    expect(task?.taskNumber).toMatch(/^PMV2-20261107-P\d+-T\d+$/);
+    expect(task?.displayNumber).toMatch(/^PM-\d{2}-001$/);
+    expect(f.db.prepare("SELECT lastNumber FROM document_year_sequences WHERE series='PM'").get()?.lastNumber).toBe(1);
     expect(first.createdItems).toBe(2); expect(second.createdItems).toBe(0);
     expect(f.count("pmv2_tasks")).toBe(1); expect(f.count("pmv2_task_items")).toBe(2);
     const rows = f.db.prepare("SELECT scheduledDate,sortOrderSnapshot FROM pmv2_task_items ORDER BY sortOrderSnapshot,id").all();
     expect(rows.map(x => x.scheduledDate)).toEqual(["2026-11-04", "2026-11-07"]);
     expect(f.db.prepare("SELECT COUNT(*) n FROM entity_translations WHERE entityType='PMV2_TASK_ITEM'").get()?.n).toBe(4);
+    f.db.close();
+  });
+  it("adds work to a historical task without assigning a number or advancing the sequence", async () => {
+    const f = fixture(); f.db.exec("BEGIN");
+    const id = await createSimplifiedDraftSql(f.tx, base, 7);
+    const weekly = await addSimplifiedItemSql(f.tx, id, subtask, buildSimplifiedSchedule(subtask.recurrence), 7);
+    f.db.prepare("INSERT INTO pmv2_tasks(programId,programTargetId,teamId,taskNumber,dueDate,status) SELECT p.id,t.id,p.teamId,'PMV2-20261104-P1-T1','2026-11-04','pending' FROM pmv2_programs p JOIN pmv2_program_targets t ON t.programId=p.id WHERE p.id=?").run(id);
+    const result = await writeSimplifiedOccurrencesSql(f.tx, id, "2026-11-04", [{ itemId: weekly, scheduledDate: "2026-11-04", kind: "weekly", fromPause: false }]);
+    f.db.exec("COMMIT");
+    expect(result.createdItems).toBe(1);
+    expect(f.db.prepare("SELECT taskNumber,displayNumber FROM pmv2_tasks").all()).toEqual([{taskNumber:"PMV2-20261104-P1-T1",displayNumber:null}]);
+    expect(f.count("document_year_sequences")).toBe(0);
     f.db.close();
   });
   it("rolls back the generated task if any subtask write fails", async () => {
@@ -143,7 +162,7 @@ describe("simplified PMV2 occurrence writer", () => {
     f.db.exec("CREATE TRIGGER reject_item BEFORE INSERT ON pmv2_task_items BEGIN SELECT RAISE(ABORT,'test failure'); END");
     f.db.exec("BEGIN");
     await expect(writeSimplifiedOccurrencesSql(f.tx, id, "2026-11-07", [{ itemId: weekly, scheduledDate: "2026-11-04", kind: "weekly", fromPause: true }])).rejects.toThrow();
-    f.db.exec("ROLLBACK"); expect(f.count("pmv2_tasks")).toBe(0); expect(f.count("audit_logs")).toBe(0); f.db.close();
+    f.db.exec("ROLLBACK"); expect(f.count("document_year_sequences")).toBe(0); expect(f.count("pmv2_tasks")).toBe(0); expect(f.count("audit_logs")).toBe(0); f.db.close();
   });
 });
 

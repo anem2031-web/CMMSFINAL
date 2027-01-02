@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../../services/document-numbering";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 import {
@@ -29,10 +30,6 @@ export type ExternalMaintenanceJobStatus =
   | "ready_for_closure"
   | "closed";
 
-function documentNumber(prefix: "OUT" | "RET" | "HND", jobId: number) {
-  const year = new Date().getFullYear();
-  return `EXT-${prefix}-${year}-${String(jobId).padStart(5, "0")}`;
-}
 
 export async function getExternalMaintenanceJobById(id: number) {
   const db = await getDb();
@@ -274,7 +271,7 @@ export async function prepareExternalMaintenanceJob(input: {
     let jobId: number, exitDocumentNumber: string;
     if (existing) {
       jobId = Number(existing.id);
-      exitDocumentNumber = existing.exitDocumentNumber || documentNumber("OUT", jobId);
+      exitDocumentNumber = existing.exitDocumentNumber || await allocateDocumentNumber(tx, "EXT-OUT");
       const [written] = await tx.update(externalMaintenanceJobs).set({ ...prepared, exitDocumentNumber } as any)
         .where(and(eq(externalMaintenanceJobs.id, jobId), eq(externalMaintenanceJobs.preparationRevision, Number(input.expectedRevision)),
           eq(externalMaintenanceJobs.status, existing.status), isNull(externalMaintenanceJobs.purchaseOrderId), isNull(externalMaintenanceJobs.gateExitApprovedAt)));
@@ -287,7 +284,7 @@ export async function prepareExternalMaintenanceJob(input: {
       } as any);
       jobId = Number(result[0].insertId);
       if (!Number.isSafeInteger(jobId) || jobId <= 0) throw new Error("EXTERNAL_PREPARATION_CONFLICT");
-      exitDocumentNumber = documentNumber("OUT", jobId);
+      exitDocumentNumber = await allocateDocumentNumber(tx, "EXT-OUT");
       await tx.update(externalMaintenanceJobs)
         .set({ exitDocumentNumber } as any)
         .where(eq(externalMaintenanceJobs.id, jobId));
@@ -510,11 +507,11 @@ export async function receiveExternalMaintenanceAsset(input: {
 }) {
   return withTransaction(async (tx) => {
     const rows = await tx.select().from(externalMaintenanceJobs)
-      .where(eq(externalMaintenanceJobs.id, input.jobId)).limit(1);
+      .where(eq(externalMaintenanceJobs.id, input.jobId)).limit(1).for("update");
     const job = rows[0];
     if (!job) throw new Error("EXTERNAL_JOB_NOT_FOUND");
     if (job.status !== "waiting_warehouse_receipt") throw new Error("EXTERNAL_JOB_INVALID_RECEIPT_STAGE");
-    const returnDocumentNumber = documentNumber("RET", job.id);
+    const returnDocumentNumber = await allocateDocumentNumber(tx, "EXT-RET");
     const now = new Date();
     await tx.update(externalMaintenanceJobs).set({
       status: "waiting_technician_handover",
@@ -605,7 +602,7 @@ export async function handoverExternalMaintenanceAsset(input: {
     }
     if (!assignedTechnicianId) throw new Error("EXTERNAL_TICKET_ASSIGNED_TECHNICIAN_REQUIRED");
 
-    const handoverDocumentNumber = documentNumber("HND", job.id);
+    const handoverDocumentNumber = await allocateDocumentNumber(tx, "EXT-HND");
     const now = new Date();
     await tx.update(externalMaintenanceJobs).set({
       status: "delivered_for_reinstall",

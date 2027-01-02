@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { and, asc, desc, eq, inArray, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import {
   assets,
@@ -223,7 +224,7 @@ export class Pmv2DailyReportService {
     // 3) completed carry-over tasks that had PM V2 activity on the selected day.
     const candidateRows = await db.select({
       id: pmv2Tasks.id,
-      taskNumber: pmv2Tasks.taskNumber,
+      taskNumber: pmv2TaskReference,
       dueDate: pmv2Tasks.dueDate,
       status: pmv2Tasks.status,
       teamId: pmv2Tasks.teamId,

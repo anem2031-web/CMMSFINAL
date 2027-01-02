@@ -8,7 +8,7 @@ import { dispatchContext } from "../../../shared/operational-dispatch";
 import { loadEmergencyHolds, specificationAvailableSql } from "../purchase-specification-guards";
 
 export interface OperationalPurchasePorts {
-  nextNumber(): Promise<string>;
+  nextNumber(tx: any): Promise<string>;
   create(tx: any, header: any): Promise<number | null>;
   createItems(tx: any, items: any[]): Promise<void>;
   validateUnit(unit: string): Promise<void>;
@@ -156,7 +156,7 @@ export async function addOperationalPurchaseDraft(tx: any, ports: OperationalPur
   }
   const reference = `مرجع الصرف التشغيلي: ${order.orderNumber} — بند #${line.id}`;
   if (!purchaseOrderId) {
-    poNumber = await ports.nextNumber();
+    poNumber = await ports.nextNumber(tx);
     purchaseOrderId = await ports.create(tx, { poNumber, requestedById: actor.id, status: "draft", siteId: Number(order.siteId),
       sectionId: Number(order.sectionId), assetId: null, categoryId: null, notes: `مرجع الصرف التشغيلي: ${order.orderNumber}\n${order.reason}` });
     if (!purchaseOrderId) throw new Error("تعذر حفظ مسودة الشراء");

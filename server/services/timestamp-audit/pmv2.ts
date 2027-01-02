@@ -344,7 +344,7 @@ function issueResult(
       "RELINK_REQUIRED",
       typeof ref === "string" &&
         ref.length <= 120 &&
-        /^DLV-\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(ref)
+        /^DLV-(?:\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*|\d{2}-\d{3,10})$/.test(ref)
         ? ref
         : undefined
     );

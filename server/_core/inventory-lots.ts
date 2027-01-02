@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../services/document-numbering";
 import { randomUUID } from "node:crypto";
 import { checkPriorLotUnit } from "../services/inventory/future-issue-unit";
 import { and, eq, gte, or, sql } from "drizzle-orm";
@@ -90,33 +91,10 @@ export function isInventoryLotsEnabled(): boolean {
 }
 
 async function generateLotIdentity(tx: any): Promise<{ lotCode: string; trackingToken: string }> {
-  const year = new Date().getFullYear();
-
-  // LOT numbering is intentionally independent from document numbering.
-  // The per-year counter row is incremented inside the caller's DB transaction,
-  // so concurrent LOT creation cannot receive the same sequence number.
-  await tx.execute(sql`
-    INSERT INTO inventory_lot_number_counter (year, lastNumber)
-    VALUES (${year}, 1)
-    ON DUPLICATE KEY UPDATE lastNumber = lastNumber + 1
-  `);
-
-  const [rows] = await tx.execute(sql`
-    SELECT lastNumber
-    FROM inventory_lot_number_counter
-    WHERE year = ${year}
-  `);
-  const sequence = Number((rows as any[])?.[0]?.lastNumber ?? 0);
-  if (!Number.isInteger(sequence) || sequence < 1) {
-    throw new Error("تعذر توليد الرقم التسلسلي لدفعة المخزون");
-  }
-  if (sequence > 99999) {
-    throw new Error(`تم استنفاد نطاق أرقام LOT للسنة ${year}`);
-  }
-
+  const lotCode = await allocateDocumentNumber(tx, "LOT");
   const uuid = randomUUID();
   return {
-    lotCode: `LOT-${year}-${String(sequence).padStart(5, "0")}`,
+    lotCode,
     trackingToken: `CMMS-LOT-${uuid}`,
   };
 }

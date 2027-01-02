@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../../services/document-numbering";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
   pmv2ChecklistItems,
@@ -116,15 +117,21 @@ export class Pmv2DbSchedulerRepository implements Pmv2SchedulerRepository {
         input.programId,
         input.programTargetId,
       );
-      const result = await db.insert(pmv2Tasks).values({
-        programId: input.programId,
-        programTargetId: input.programTargetId,
-        teamId: input.teamId,
-        taskNumber,
-        dueDate: input.dueDate,
-        status: "pending",
+      const id = await db.transaction(async tx => {
+        const displayNumber = await allocateDocumentNumber(tx, "PM");
+        const result = await tx.insert(pmv2Tasks).values({
+          programId: input.programId,
+          programTargetId: input.programTargetId,
+          teamId: input.teamId,
+          taskNumber,
+          displayNumber,
+          dueDate: input.dueDate,
+          status: "pending",
+        });
+        const taskId = Number(result[0].insertId);
+        if (!Number.isSafeInteger(taskId) || taskId < 1) throw new Error("تعذر إنشاء المهمة المجدولة");
+        return taskId;
       });
-      const id = Number(result[0].insertId);
       await writePmv2Audit({
         action: "task.generated",
         entity: "task",
@@ -134,7 +141,7 @@ export class Pmv2DbSchedulerRepository implements Pmv2SchedulerRepository {
 
       return { id, created: true };
     } catch (error) {
-      if (!isDuplicateEntry(error)) throw error;
+      if (!isDuplicateEntry(error) && !isDuplicateEntry((error as { cause?: unknown } | null)?.cause)) throw error;
       const raced = await db
         .select({ id: pmv2Tasks.id })
         .from(pmv2Tasks)

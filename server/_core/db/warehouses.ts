@@ -1,3 +1,4 @@
+import { allocateDocumentNumber, reserveDocumentNumber } from "../../services/document-numbering";
 import { activeBookStockUnit } from "../inventory-book-policy";
 // ============================================================
 // db/warehouses.ts — إدارة المخازن (رئيسي/فرعي) + التحويل الفعلي بينها
@@ -8,9 +9,7 @@ import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   warehouses,
   warehouseTransfers,
-  warehouseTransferNumberCounter,
   warehouseTransferBatches,
-  warehouseTransferBatchNumberCounter,
   catalogNodes,
   catalogItems,
   inventory,
@@ -157,10 +156,7 @@ async function getLevel1AncestorNodeId(nodeId: number, tx?: any): Promise<number
 }
 
 async function generateTransferNumber(tx: any): Promise<string> {
-  const year = new Date().getFullYear();
-  const [result] = await tx.insert(warehouseTransferNumberCounter).values({ year });
-  const seq = (result as any).insertId as number;
-  return `TRF-${year}-${String(seq).padStart(6, "0")}`;
+  return allocateDocumentNumber(tx, "TRF");
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -483,12 +479,7 @@ export async function getWarehouseTransfers(filters?: { warehouseId?: number }) 
 // ─────────────────────────────────────────────────────────────
 
 async function generateBatchNumber(tx?: any): Promise<string> {
-  const db = tx ?? await getDb();
-  if (!db) throw new Error("تعذر الاتصال بقاعدة البيانات");
-  const year = new Date().getFullYear();
-  const [result] = await db.insert(warehouseTransferBatchNumberCounter).values({ year });
-  const seq = (result as any).insertId as number;
-  return `TRB-${year}-${String(seq).padStart(6, "0")}`;
+  return tx ? allocateDocumentNumber(tx, "TRB") : reserveDocumentNumber(await getDb(), "TRB");
 }
 
 export async function createWarehouseTransferBatch(params: {

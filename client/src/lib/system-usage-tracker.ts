@@ -1,3 +1,4 @@
+import { referenceInText } from "@shared/document-reference";
 import { allowedSearchField, approvedSearchText } from "@shared/audit-search";
 import { activeTab, armSelection, clearGesture, clearSelection, controlTrace, markGesture, tabFor } from "./interface-timestamps";
 import type { InterfaceTrace } from "@shared/interface-timestamps";
@@ -14,7 +15,7 @@ export function cleanUsageTitle(value: string | null | undefined): string {
   return String(value || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 export function usageDocumentReference(value: string | null | undefined): string | undefined {
-  return value?.match(/\b(?:PR|MT|OPR|CNT|DPB|PB|TRF|TRB|RCV|DLV|RTN|IMP|ADJ|LOT|EXT-(?:HND|RET|OUT))-\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/i)?.[0]?.toUpperCase().slice(0, 120);
+  return value?.match(referenceInText)?.[0]?.toUpperCase().slice(0, 120);
 }
 type UsageIntentContext = { owner: symbol; get: () => { at: number; now: number; path: string | null; available: boolean } };
 let currentIntent: UsageIntentContext | null = null;

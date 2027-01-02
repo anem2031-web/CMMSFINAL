@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { pmv2ExecutionActor, pmv2ExecutionActorCondition, pmv2ExecutionTeamCondition } from "../security/execution-access";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import {
@@ -36,7 +37,7 @@ async function loadSource(db: any, userId: number, taskItemId: number) {
       itemTitle: pmv2TaskItems.titleSnapshot,
       itemStatus: pmv2TaskItems.status,
       itemResult: pmv2TaskItems.result,
-      taskNumber: pmv2Tasks.taskNumber,
+      taskNumber: pmv2TaskReference,
       targetSiteId: pmv2ProgramTargets.siteId,
       targetSectionId: pmv2ProgramTargets.sectionId,
       targetAssetId: pmv2ProgramTargets.assetId,

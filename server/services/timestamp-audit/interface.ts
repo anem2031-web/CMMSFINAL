@@ -88,9 +88,10 @@ function interfaceReference(
   reference: string | null
 ) {
   if (!reference || (!meta.target && kind !== "dialog")) return;
-  if (meta.target === "ticket" && !/^MT-\d{4}-\d+(?:-\d+)?$/.test(reference))
+  if (meta.target === "ticket" && !/^MT-(?:\d{4}-\d+|\d{2}-\d{3,10})(?:-\d+)?$/.test(reference))
     return;
   if (meta.target === "operational_issue") {
+    if (/^OPR-\d{2}-\d{3,10}$/.test(reference)) return meta.targetId ? reference : undefined;
     const match = /^OPR-\d{4}-(\d+)$/.exec(reference);
     if (
       !match ||

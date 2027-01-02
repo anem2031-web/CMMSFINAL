@@ -80,10 +80,10 @@ describe("Main Phase 5 / 5.3 — Receipt / Issue / Transfer hardening", () => {
     expect(block).toContain("transferNumber,");
   });
 
-  it("retains existing RCV numbering and does not introduce a partial new counter", () => {
+  it("uses the shared center and preserves the receipt writer transaction", () => {
     const source = receiptsDb();
     expect(source).toContain("export async function getNextReceiptNumber(tx?: any)");
-    expect(source).toContain("warehouseReceipts.receiptNumber");
+    expect(source).toContain('allocateDocumentNumber(tx, "RCV")');
     expect(source).not.toContain("receiptNumberCounter");
   });
 });

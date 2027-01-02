@@ -1,3 +1,4 @@
+import { numberingQuery } from "./fixtures/numbering";
 
 import { getTableName, type Table } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
@@ -43,7 +44,14 @@ beforeEach(() => {
   fixture.connection = {
     transaction: async (work: (tx: any) => Promise<unknown>) => {
       const writes: typeof fixture.writes = [];
+      const sequence = {};
       const result = await work({
+        execute: async (stmt: any) => {
+          const { sql, params } = dialect.sqlToQuery(stmt);
+          const result = numberingQuery(sequence, "CNT", sql, params);
+          if (!result) throw Error(sql);
+          return result;
+        },
         insert: (table: Table) => ({
           values: async (rows: any) => {
             writes.push({ table: getTableName(table), rows: Array.isArray(rows) ? rows : [rows] });

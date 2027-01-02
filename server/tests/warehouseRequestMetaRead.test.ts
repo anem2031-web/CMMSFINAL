@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../pmv2/task-number";
 import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -25,7 +26,7 @@ function readExpression(file: string, method: string, variable: string, values: 
   const code = ts.transpileModule(`(async () => (${expression}))()`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const constants = Object.fromEntries(source.statements.filter(ts.isVariableStatement).flatMap(n => [...n.declarationList.declarations])
     .filter(n => n.initializer && ts.isStringLiteral(n.initializer)).map(n => [n.name.getText(source), (n.initializer as ts.StringLiteral).text]));
-  return vm.runInNewContext(code, { ...schema, sql, eq, and, ne, inArray, asc, desc, ...constants, rows: (r: any) => r[0], ...values });
+  return vm.runInNewContext(code, { ...schema, pmv2TaskReference, sql, eq, and, ne, inArray, asc, desc, ...constants, rows: (r: any) => r[0], ...values });
 }
 const stores: ReturnType<typeof purchaseSpecificationsDatabase>[] = [];
 afterEach(() => stores.splice(0).forEach(f => f.close()));
@@ -35,12 +36,12 @@ function fixture() {
     CREATE TABLE pmv2_material_requests(id INTEGER PRIMARY KEY,requestedById INTEGER,taskItemId INTEGER,teamId INTEGER,teamWarehouseId INTEGER,createdAt TEXT);
     CREATE TABLE pmv2_material_request_items(id INTEGER PRIMARY KEY,requestId INTEGER,catalogItemId INTEGER,itemNameSnapshot TEXT,requestedQuantity NUMERIC,unitSnapshot TEXT,status TEXT,receivedWarehouseQuantity NUMERIC,issuedToTeamQuantity NUMERIC,createdAt TEXT);
     CREATE TABLE pmv2_task_items(id INTEGER PRIMARY KEY,taskId INTEGER,titleSnapshot TEXT,status TEXT,result TEXT);
-    CREATE TABLE pmv2_tasks(id INTEGER PRIMARY KEY,taskNumber TEXT,dueDate TEXT,status TEXT,teamId INTEGER,programTargetId INTEGER);
+    CREATE TABLE pmv2_tasks(id INTEGER PRIMARY KEY,taskNumber TEXT,displayNumber TEXT,dueDate TEXT,status TEXT,teamId INTEGER,programTargetId INTEGER);
     CREATE TABLE pmv2_teams(id INTEGER PRIMARY KEY,code TEXT,warehouseId INTEGER);
     CREATE TABLE pmv2_item_actions(id INTEGER PRIMARY KEY,taskItemId INTEGER,performedById INTEGER,visitId INTEGER,note TEXT,action TEXT,createdAt TEXT);
     INSERT INTO users(id,name,isActive) VALUES(1,'Original inactive creator',0),(2,'Later reviewer',1);
     INSERT INTO pmv2_teams VALUES(1,'TEAM',5);
-    INSERT INTO pmv2_tasks VALUES(1,'PM-1','2026-11-06','active',1,9);
+    INSERT INTO pmv2_tasks VALUES(1,'PM-1',NULL,'2026-11-06','active',1,9);
     INSERT INTO pmv2_task_items VALUES(1,1,'Task','waiting_material','needs_material');
     INSERT INTO pmv2_material_requests VALUES(1,1,1,1,5,'2026-11-05 09:15:00');
     INSERT INTO pmv2_material_request_items VALUES(10,1,3,'Material',2,'piece','waiting_warehouse',0,0,'2026-11-05 09:16:00');
@@ -53,7 +54,7 @@ describe("material request metadata reads", () => {
     const f = fixture();
     const result = await readExpression("server/pmv2/materials/warehouse-queue-service.ts", "listWaitingMaterialItems", "rows", { db: f.db });
     expect(result).toHaveLength(1);
-    expect(result[0]).toMatchObject({ requestCreatorName: "Original inactive creator", requestCreatedAt: "2026-11-05 09:15:00" });
+    expect(result[0]).toMatchObject({ taskNumber: "PM-1", requestCreatorName: "Original inactive creator", requestCreatedAt: "2026-11-05 09:15:00" });
     expect(f.queries).toHaveLength(1);
     f.memory.exec("DELETE FROM users WHERE id=1");
     const missing = await readExpression("server/pmv2/materials/warehouse-queue-service.ts", "listWaitingMaterialItems", "rows", { db: f.db });
@@ -61,9 +62,10 @@ describe("material request metadata reads", () => {
   });
   it("PMV2 ready reads the original request separately from a later routing decision", async () => {
     const f = fixture();
+    f.memory.exec("UPDATE pmv2_tasks SET displayNumber='PM-27-001' WHERE id=1");
     const routes = await readExpression("server/pmv2/materials/team-issue-handoff-service.ts", "listReadyToIssueQueue", "routeRows", { db: f.db });
     const requests = await readExpression("server/pmv2/materials/team-issue-handoff-service.ts", "listReadyToIssueQueue", "materialRequestRows", { db: f.db, materialRequestItemIds: [10] });
-    expect(routes[0]).toMatchObject({ requestCreatorName: "Later reviewer", requestCreatedAt: "2026-11-05 11:40:00" });
+    expect(routes[0]).toMatchObject({ taskNumber: "PM-27-001", technicalTaskNumber: "PM-1", requestCreatorName: "Later reviewer", requestCreatedAt: "2026-11-05 11:40:00" });
     expect(requests[0]).toMatchObject({ requestCreatorName: "Original inactive creator", requestCreatedAt: "2026-11-05 09:15:00" });
     expect(f.queries).toHaveLength(2);
   });

@@ -35,13 +35,14 @@ function addColumns(table: any) {
 
 beforeEach(() => {
   f = purchaseSpecificationsDatabase();
+  f.memory.exec("CREATE TABLE document_year_sequences(series TEXT,sequenceYear INTEGER,lastNumber INTEGER,PRIMARY KEY(series,sequenceYear))");
   for (const table of [users, tickets, ticketItems, purchaseOrders, purchaseOrderItems, ticketStatusHistory, assets, externalMaintenanceJobs]) addColumns(table);
   f.memory.exec("CREATE UNIQUE INDEX external_item_once ON external_maintenance_jobs(ticketItemId)");
   // Actual MySQL Drizzle selects/updates run over disposable SQLite; no pool,
   // credentials, environment file or application database client is loaded.
   const driver = { query: async (config: string | { sql: string; rowsAsArray?: boolean }, params: any[] = []) => {
     const statement = typeof config === "string" ? config : config.sql;
-    const executable = statement.replace(/\s+FOR UPDATE\b/gi, "").replace(/\bNOW\(\)/gi, "CURRENT_TIMESTAMP").replace(/\bdefault\b/gi, "NULL");
+    const executable = statement.replace("ON DUPLICATE KEY UPDATE lastNumber=lastNumber","ON CONFLICT(series,sequenceYear) DO NOTHING").replace(/\s+FOR UPDATE\b/gi, "").replace(/\bNOW\(\)/gi, "CURRENT_TIMESTAMP").replace(/\bdefault\b/gi, "NULL");
     const values = params.map(value => value instanceof Date ? value.toISOString().slice(0, 19).replace("T", " ") : value);
     f.queries.push({ sql: statement, params: values });
     const prepared = f.memory.prepare(executable);

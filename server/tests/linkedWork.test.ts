@@ -25,7 +25,7 @@ function fixture() {
     CREATE TABLE pmv2_material_request_items(id INTEGER,requestId INTEGER,requestedQuantity NUMERIC,issuedToTeamQuantity NUMERIC,unitSnapshot TEXT,status TEXT);
     CREATE TABLE pmv2_material_requests(id INTEGER,taskItemId INTEGER);
     CREATE TABLE pmv2_task_items(id INTEGER,taskId INTEGER);
-    CREATE TABLE pmv2_tasks(id INTEGER,taskNumber TEXT);
+    CREATE TABLE pmv2_tasks(id INTEGER,taskNumber TEXT,displayNumber TEXT);
     CREATE TABLE supplier_return_cases(id INTEGER,purchaseOrderItemId INTEGER,parentReplacementPlanId INTEGER,handoverStatus TEXT,lotId INTEGER,receiptId INTEGER,receiptItemId INTEGER);
     CREATE TABLE supplier_return_replacement_plans(id INTEGER,caseId INTEGER,purchaseOrderItemId INTEGER,purchaseOrderId INTEGER,status TEXT);
     CREATE TABLE supplier_return_replacement_links(caseId INTEGER,purchaseOrderItemId INTEGER,purchaseOrderId INTEGER,lotId INTEGER,receiptId INTEGER,receiptItemId INTEGER);
@@ -42,7 +42,7 @@ function fixture() {
     INSERT INTO ticket_team_supply_links VALUES(701,12,'purchase','received',601,4);
     INSERT INTO ticket_team_delivery_links VALUES(801,601,1,1);
     INSERT INTO delivery_documents VALUES(1,'قطعة');
-    INSERT INTO pmv2_tasks VALUES(1001,'PM-1');
+    INSERT INTO pmv2_tasks VALUES(1001,'PM-1',NULL);
     INSERT INTO pmv2_task_items VALUES(1002,1001);
     INSERT INTO pmv2_material_requests VALUES(1003,1002);
     INSERT INTO pmv2_material_request_items VALUES(1004,1003,4,2,'قطعة','waiting_warehouse');

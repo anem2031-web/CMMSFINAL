@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { pendingPurchaseCoverageQuantity } from "./specification-purchase-coverage";
 import {
@@ -115,7 +116,8 @@ export class Pmv2WarehouseQueueService {
         taskItemId: pmv2MaterialRequests.taskItemId,
         taskItemTitle: pmv2TaskItems.titleSnapshot,
         taskId: pmv2Tasks.id,
-        taskNumber: pmv2Tasks.taskNumber,
+        taskNumber: pmv2TaskReference,
+        technicalTaskNumber: pmv2Tasks.taskNumber,
         dueDate: pmv2Tasks.dueDate,
         taskStatus: pmv2Tasks.status,
         teamId: pmv2MaterialRequests.teamId,

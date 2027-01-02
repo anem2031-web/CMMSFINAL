@@ -1,3 +1,4 @@
+import { usageReference } from "../../../shared/document-reference";
 import { randomUUID } from "node:crypto";
 import { approvedSearchText, searchVisibilityDays } from "../../../shared/audit-search";
 import { uiEventId } from "../../../shared/interface-timestamps";
@@ -53,7 +54,7 @@ export function safeSystemUsageText(value: unknown): string | null {
   return clean;
 }
 export function safeSystemUsageReference(value: unknown): string | null {
-  return typeof value === "string" && value.length <= 120 && /^(?:PR|MT|OPR|CNT|DPB|PB|TRF|TRB|RCV|DLV|RTN|IMP|ADJ|LOT|EXT-(?:HND|RET|OUT))-\d{4}-[A-Z0-9]+(?:-[A-Z0-9]+)*$/i.test(value) ? value.toUpperCase() : null;
+  return typeof value === "string" && value.length <= 120 && usageReference.test(value) ? value.toUpperCase() : null;
 }
 export function safeSystemUsagePath(value: unknown): string | null {
   return typeof value === "string" && value.length <= 220 && PAGE_PATH.test(value) && !value.includes("//") ? value : null;

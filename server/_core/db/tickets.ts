@@ -1,3 +1,4 @@
+import { allocateDocumentNumber, reserveDocumentNumber } from "../../services/document-numbering";
 // ============================================================
 // db/tickets.ts — البلاغات وسجل حالاتها وتأكيداتها
 // (مُقسَّم من db.ts الأصلي حسب المجال الوظيفي)
@@ -54,35 +55,8 @@ import { loadCenterPage, type CenterRequest } from "./ticket-center";
 // ============================================================
 // TICKETS
 // ============================================================
-/**
- * توليد رقم البلاغ التالي من أعلى رقم بلاغ رئيسي فعلي للسنة الحالية.
- *
- * خلال فترة الانتقال بين النسخة القديمة والجديدة يجب أن يكون جدول `tickets`
- * هو مصدر الحقيقة المشترك للترقيم. نستبعد البلاغات الفرعية صراحةً حتى لا تدخل
- * أرقام مثل MT-2026-00246-01 في حساب الرقم الرئيسي التالي.
- */
 export async function getNextTicketNumber(tx?: any) {
-  const db = tx || await getDb();
-  const year = new Date().getFullYear();
-  const prefix = `MT-${year}-`;
-  if (!db) return `${prefix}00001`;
-
-  const mainTicketPattern = `^MT-${year}-[0-9]{5}$`;
-  const lastTicket = await db
-    .select({ ticketNumber: tickets.ticketNumber })
-    .from(tickets)
-    .where(sql`${tickets.ticketNumber} REGEXP ${mainTicketPattern}`)
-    .orderBy(desc(tickets.ticketNumber))
-    .limit(1);
-
-  let nextNum = 1;
-  if (lastTicket.length > 0) {
-    const parts = lastTicket[0].ticketNumber.split("-");
-    const lastNum = parseInt(parts[parts.length - 1] || "0", 10);
-    if (!isNaN(lastNum)) nextNum = lastNum + 1;
-  }
-
-  return `${prefix}${String(nextNum).padStart(5, "0")}`;
+  return tx ? allocateDocumentNumber(tx, "MT") : reserveDocumentNumber(await getDb(), "MT");
 }
 
 export async function createTicket(data: any, tx?: any) {

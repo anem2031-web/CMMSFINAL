@@ -1,3 +1,5 @@
+import { tap } from "@trpc/server/observable";
+import { createSaveKeys } from "./document-save";
 import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
 import superjson from "superjson";
 import { createGestureHeaders } from "./interface-timestamps";
@@ -14,19 +16,21 @@ export function createReadTransport(url = "/api/trpc", fetcher: typeof fetch = g
     fetch: (input: RequestInfo | URL, init?: RequestInit) =>
     fetcher(input, { ...init, credentials: "include" }) };
   const gestures = createGestureHeaders();
+  const saves = createSaveKeys();
   const transport = splitLink({
     condition: operation => operation.type === "query" && operation.context.independentRead === true,
     true: httpLink(options),
     false: httpBatchLink({
       ...options,
-      headers: ({ opList }) => ({ ...systemUsageRequestHeaders(), ...gestures.headers(opList) }),
+      headers: async ({ opList }) => ({ ...systemUsageRequestHeaders(), ...gestures.headers(opList), ...await saves.headers(opList) }),
     }),
   });
   const linked: typeof transport = runtime => {
     const link = transport(runtime);
     return call => {
       gestures.capture(call.op);
-      return link(call);
+      const response = link(call);
+      return call.op.type === "mutation" ? response.pipe(tap({ next: () => saves.complete(call.op) })) : response;
     };
   };
   return linked;

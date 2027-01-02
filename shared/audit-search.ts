@@ -1,3 +1,4 @@
+import { annualReference } from "./document-reference";
 /** Only these search controls on these exact screens may contribute a term. */
 export function allowedSearchField(path: string, field?: string | null) {
   switch (field) {
@@ -21,7 +22,7 @@ export function approvedSearchText(value: unknown): string | undefined {
       !searchCharacters.test(s) ||
       /(?:https?|www\.|\.com\b|\.net\b|\.org\b|\/\/|token|password|passcode|secret|authorization|bearer|cookie|api[ _-]?key|otp|كلمة\s*(?:المرور|السر)|رمز\s*(?:التحقق|الدخول)|پاس\s*ورڈ)/i.test(s) ||
       /[\da-z_-]{28,}/i.test(s) ||
-      longNumber.test(s) && !/^(?:PR|MT|OPR|CNT|DLV|DPB|RCV|RTN|TRF|IMP|LOT)-\d{4}-\d{1,8}(?:-\d{1,3})?$/i.test(s)) return;
+      longNumber.test(s) && !annualReference.test(s.toUpperCase()) && !/^(?:PR|MT|OPR|CNT|DLV|DPB|RCV|RTN|TRF|IMP|LOT)-\d{4}-\d{1,8}(?:-\d{1,3})?$/i.test(s)) return;
   return s;
 }
 

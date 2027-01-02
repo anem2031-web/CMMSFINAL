@@ -20,7 +20,7 @@ export async function resolveExecutionCostContext(tx: any, input: {
     throw new Error("لا يمكن تحميل حركة صرف واحدة على بلاغ ومهمة PMV2 معًا");
   }
   if (input.pmv2TaskItemId) {
-    const [task] = await rows(tx, sql`SELECT t.id,t.taskNumber,i.id AS itemId FROM pmv2_task_items i INNER JOIN pmv2_tasks t ON t.id=i.taskId WHERE i.id=${input.pmv2TaskItemId} AND t.status<>'cancelled' FOR UPDATE`);
+    const [task] = await rows(tx, sql`SELECT t.id,COALESCE(t.displayNumber,t.taskNumber) AS taskNumber,i.id AS itemId FROM pmv2_task_items i INNER JOIN pmv2_tasks t ON t.id=i.taskId WHERE i.id=${input.pmv2TaskItemId} AND t.status<>'cancelled' FOR UPDATE`);
     if (!task) throw new Error("مرجع مهمة PMV2 للصرف غير صالح");
     return { executionSource: "pmv2", executionId: Number(task.id), executionItemId: Number(task.itemId), executionNumber: task.taskNumber };
   }

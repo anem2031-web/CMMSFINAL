@@ -6,6 +6,10 @@ import fs from "node:fs";
 afterEach(()=>{vi.unstubAllGlobals();vi.clearAllMocks();});
 const item={itemName:"فلتر <script>bad()</script>",lotCode:"LOT-2026-00001",trackingToken:"CMMS-LOT-canonical",quantity:2,unit:"حبة"};
 describe("Standalone inventory label printing",()=>{
+  it.each(["LOT-2026-00001","LOT-27-001","LOT-27-1000"])("prints the stored identifier unchanged: %s",lotCode=>{
+    const html=inventoryLabelsHtml([{...item,lotCode,qrImage:"data:image/png;base64,AA=="}]);
+    expect(html).toContain(lotCode);
+  });
   it("prints only the code and name when inventory requests a simplified lot label",()=>{
     const label={...item,sourceType:"opening_balance",qrImage:"data:image/png;base64,AA=="};
     const html=inventoryLabelsHtml([label],{hideLotDetails:true});

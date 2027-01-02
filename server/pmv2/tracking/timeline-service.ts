@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { pmv2ExecutionActor, pmv2ExecutionActorCondition, pmv2ExecutionTeamCondition } from "../security/execution-access";
 import { and, asc, eq, inArray, or } from "drizzle-orm";
 import {
@@ -258,13 +259,13 @@ export class Pmv2TaskTimelineService {
     const db = await requireDb();
     const taskRows = enforceTechnicianMembership
       ? await db
-          .select({ id: pmv2Tasks.id, taskNumber: pmv2Tasks.taskNumber, status: pmv2Tasks.status, dueDate: pmv2Tasks.dueDate, teamId: pmv2Tasks.teamId })
+          .select({ id: pmv2Tasks.id, taskNumber: pmv2TaskReference, status: pmv2Tasks.status, dueDate: pmv2Tasks.dueDate, teamId: pmv2Tasks.teamId })
           .from(pmv2Tasks)
           .innerJoin(pmv2ExecutionActor, pmv2ExecutionActorCondition(Number(technicianUserId)))
           .where(and(pmv2ExecutionTeamCondition(Number(technicianUserId), pmv2Tasks.teamId), eq(pmv2Tasks.id, taskId)))
           .limit(1)
       : await db
-          .select({ id: pmv2Tasks.id, taskNumber: pmv2Tasks.taskNumber, status: pmv2Tasks.status, dueDate: pmv2Tasks.dueDate, teamId: pmv2Tasks.teamId })
+          .select({ id: pmv2Tasks.id, taskNumber: pmv2TaskReference, status: pmv2Tasks.status, dueDate: pmv2Tasks.dueDate, teamId: pmv2Tasks.teamId })
           .from(pmv2Tasks)
           .where(eq(pmv2Tasks.id, taskId))
           .limit(1);

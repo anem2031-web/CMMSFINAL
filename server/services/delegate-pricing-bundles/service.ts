@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../document-numbering";
 import { sql } from "drizzle-orm";
 import { isDelegateRole } from "../../../shared/roles";
 import { TRPCError } from "@trpc/server";
@@ -201,7 +202,7 @@ export class PricingBundleService {
           await tx.execute(sql`INSERT INTO delegate_pricing_bundles (delegateId,openDelegateId,status) VALUES (${actor.id},${actor.id},'open')`);
           [bundle] = await rows(tx, sql`SELECT id FROM delegate_pricing_bundles WHERE openDelegateId=${actor.id}`);
         }
-        const number = `DPB-${new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Riyadh" }).format(new Date())}-${String(bundle.id).padStart(6, "0")}`;
+        const number = await allocateDocumentNumber(tx, "DPB");
         await tx.execute(sql`UPDATE delegate_pricing_bundles SET bundleNumber=${number} WHERE id=${bundle.id}`);
       }
       const [{ count }] = await rows(tx, sql`SELECT COUNT(*) AS count FROM delegate_pricing_bundle_items WHERE bundleId=${bundle.id} AND removedAt IS NULL`);

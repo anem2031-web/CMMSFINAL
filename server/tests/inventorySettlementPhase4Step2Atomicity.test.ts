@@ -25,7 +25,7 @@ describe("Main Phase 4 / Step 2 / 4.2.3 — settlement atomicity and regression 
     const block = settlementBlock();
 
     expect(source).toContain("async function generateSettlementNumberWith(writer: any)");
-    expect(source).toContain("await writer.insert(inventorySettlementNumberCounter)");
+    expect(source).toContain('allocateDocumentNumber(writer, "ADJ")');
     expect(block).toContain("const settlementNumber = await generateSettlementNumberWith(writer)");
     expect(block).not.toContain("await generateSettlementNumber();");
   });

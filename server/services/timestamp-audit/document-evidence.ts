@@ -37,7 +37,7 @@ export function documentDetails(
   if (path === "operationalIssues.returnMaterial") {
     const reference = documentNumber(
       field(data, "returnNumber"),
-      /^RTN-\d{4}-\d+$/
+      /^RTN-(?:\d{4}-\d+|\d{2}-\d{3,10})$/
     );
     return reference &&
       id(field(data, "returnId")) &&
@@ -81,8 +81,8 @@ export function documentDetails(
       field(row, invoice ? "receiptId" : "deliveryDocumentId")
     );
     reference = invoice
-      ? documentNumber(field(row, "receiptNumber"), /^RCV-\d{4}-\d+$/)
-      : documentNumber(field(row, "deliveryNumber"), /^DLV-\d{4}-\d+$/);
+      ? documentNumber(field(row, "receiptNumber"), /^RCV-(?:\d{4}-\d+|\d{2}-\d{3,10})$/)
+      : documentNumber(field(row, "deliveryNumber"), /^DLV-(?:\d{4}-\d+|\d{2}-\d{3,10})$/);
     if (
       !documentId ||
       !reference ||

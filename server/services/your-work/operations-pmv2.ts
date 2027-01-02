@@ -50,7 +50,7 @@ export async function readPmv2Operations(db: OperationsDatabase, actor: Operatio
   const [waiting, routes, declarations] = await Promise.all([
     operationRows(db, sql`/* your-work:pmv2-waiting */ SELECT n.id AS requestItemId,n.requestId,n.catalogItemId,n.itemNameSnapshot,n.unitSnapshot,n.requestedQuantity,n.receivedWarehouseQuantity,n.issuedToTeamQuantity,
       EXISTS (SELECT 1 FROM pmv2_material_usages mu WHERE mu.materialRequestItemId=n.id) AS hasUsage,
-      UNIX_TIMESTAMP(r.createdAt)*1000 AS arrivedAt,r.taskItemId,r.teamWarehouseId,t.taskNumber,t.id AS taskId,c.isActive AS catalogActive,c.nameAr,c.nameEn,c.nameUr,c.unit AS catalogUnit
+      UNIX_TIMESTAMP(r.createdAt)*1000 AS arrivedAt,r.taskItemId,r.teamWarehouseId,COALESCE(t.displayNumber,t.taskNumber) AS taskNumber,t.id AS taskId,c.isActive AS catalogActive,c.nameAr,c.nameEn,c.nameUr,c.unit AS catalogUnit
       FROM pmv2_material_request_items n INNER JOIN pmv2_material_requests r ON r.id=n.requestId
       INNER JOIN pmv2_task_items ti ON ti.id=r.taskItemId INNER JOIN pmv2_tasks t ON t.id=ti.taskId
       INNER JOIN pmv2_teams team ON team.id=r.teamId AND team.id=t.teamId
@@ -58,7 +58,7 @@ export async function readPmv2Operations(db: OperationsDatabase, actor: Operatio
       LEFT JOIN catalog_items c ON c.id=n.catalogItemId
       WHERE n.status='waiting_warehouse' AND ti.status='waiting_material' AND ti.result='needs_material' AND t.status NOT IN ('cancelled','completed')`),
     operationRows(db, sql`/* your-work:pmv2-routes */ SELECT a.id,a.note,a.performedById,a.taskItemId,UNIX_TIMESTAMP(a.createdAt)*1000 AS arrivedAt,
-      t.id AS taskId,t.taskNumber,t.programTargetId,t.teamId,ti.titleSnapshot AS taskItemTitle,team.warehouseId,
+      t.id AS taskId,COALESCE(t.displayNumber,t.taskNumber) AS taskNumber,t.programTargetId,t.teamId,ti.titleSnapshot AS taskItemTitle,team.warehouseId,
       requester.role AS requesterRole,requester.isActive AS requesterActive,
       target.siteId,target.sectionId,target.assetId,section.id AS validSectionId,asset.siteId AS assetSiteId,asset.sectionId AS assetSectionId
       FROM pmv2_item_actions a INNER JOIN pmv2_task_items ti ON ti.id=a.taskItemId INNER JOIN pmv2_tasks t ON t.id=ti.taskId
@@ -67,7 +67,7 @@ export async function readPmv2Operations(db: OperationsDatabase, actor: Operatio
       LEFT JOIN sections section ON section.id=target.sectionId LEFT JOIN assets asset ON asset.id=target.assetId
       LEFT JOIN users requester ON requester.id=a.performedById
       WHERE a.action='material_route_decision' AND ti.status='waiting_material' AND ti.result='needs_material' AND t.status NOT IN ('cancelled','completed') ORDER BY a.id DESC`),
-    operationRows(db, sql`/* your-work:pmv2-declarations */ SELECT a.id,a.note,a.taskItemId,UNIX_TIMESTAMP(a.createdAt)*1000 AS arrivedAt,t.taskNumber,ti.titleSnapshot AS taskItemTitle
+    operationRows(db, sql`/* your-work:pmv2-declarations */ SELECT a.id,a.note,a.taskItemId,UNIX_TIMESTAMP(a.createdAt)*1000 AS arrivedAt,COALESCE(t.displayNumber,t.taskNumber) AS taskNumber,ti.titleSnapshot AS taskItemTitle
       FROM pmv2_item_actions a INNER JOIN pmv2_task_items ti ON ti.id=a.taskItemId INNER JOIN pmv2_tasks t ON t.id=ti.taskId
       INNER JOIN pmv2_visits v ON v.id=a.visitId AND v.taskId=t.id
       WHERE a.action='material_consumption_declared' AND NOT EXISTS (SELECT 1 FROM pmv2_item_actions done WHERE done.taskItemId=a.taskItemId AND done.action='material_return_completed'

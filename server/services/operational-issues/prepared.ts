@@ -1,3 +1,4 @@
+import { allocateDocumentNumber } from "../document-numbering";
 import { sql } from "drizzle-orm";
 import { assertNoLinkedWork, loadLinkedWork } from "../inventory/linked-work";
 import { applyOperationalReplacementStock, loadOperationalReplacements, replacementStockLines } from "./replacement";
@@ -265,7 +266,7 @@ export async function createPrepared(
     );
     const id = Number(inserted[0].insertId);
     if (!id) throw new Error("تعذر حفظ الطلب");
-    const orderNumber = `OPR-${new Date().getFullYear()}-${String(id).padStart(6, "0")}`;
+    const orderNumber = await allocateDocumentNumber(tx, "OPR");
     await tx.execute(
       sql`UPDATE operational_issue_orders SET orderNumber=${orderNumber} WHERE id=${id}`
     );

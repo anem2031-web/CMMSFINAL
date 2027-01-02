@@ -7,9 +7,11 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8"
 describe("Inventory LOT sequential numbering", () => {
   it("uses an isolated per-year LOT counter and keeps QR tracking token independent", () => {
     const source = read("server/_core/inventory-lots.ts");
-    expect(source).toContain("inventory_lot_number_counter");
-    expect(source).toContain("ON DUPLICATE KEY UPDATE lastNumber = lastNumber + 1");
-    expect(source).toContain('String(sequence).padStart(5, "0")');
+    expect(source).toContain('allocateDocumentNumber(tx, "LOT")');
+    const center = read("server/services/document-numbering.ts");
+    expect(center).toContain("inventory_lot_number_counter");
+    expect(center).toContain("ON DUPLICATE KEY UPDATE lastNumber = lastNumber + 1");
+    expect(center).toContain('formatDocumentNumber("LOT", year, sequence)');
     expect(source).toContain("CMMS-LOT-${uuid}");
     expect(source).not.toContain("uuid.slice(0, 8).toUpperCase()");
   });
@@ -22,7 +24,7 @@ describe("Inventory LOT sequential numbering", () => {
     expect(migration).toContain("PRIMARY KEY (year)");
   });
 
-  it("does not introduce centralized receipt numbering", () => {
+  it("does not introduce a second standalone receipt counter", () => {
     const schema = read("drizzle/schema.ts");
     expect(schema).not.toMatch(/receipt_number_counter/i);
     expect(schema).not.toMatch(/receiptNumberCounter/);

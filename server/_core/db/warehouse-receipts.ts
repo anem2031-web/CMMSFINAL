@@ -1,3 +1,4 @@
+import { allocateDocumentNumber, reserveDocumentNumber } from "../../services/document-numbering";
 // ============================================================
 // db/warehouse-receipts.ts — استلامات المستودع
 // (مُقسَّم من db.ts الأصلي حسب المجال الوظيفي)
@@ -29,19 +30,15 @@ import {
   type InsertTicketConfirmation,
   deliveryDocuments,
   returnDocuments,
-  deliveryNumberCounter,
   itemBarcodeCounter,
   disposalOperations,
   disposalItems,
-  disposalNumberCounter,
   poPricingBatches,
   type InsertPOPricingBatch,
   inventoryCountOperations,
   inventoryCountItems,
   inventorySettlements,
   inventorySettlementItems,
-  inventoryCountNumberCounter,
-  inventorySettlementNumberCounter,
 } from "../../../drizzle/schema";
 import { ENV } from '../env';
 
@@ -56,18 +53,7 @@ import { consumeInventoryLotForIssue, isInventoryLotsEnabled, resolveInventoryLo
 import { assertNoSpecificationAggregateBypass } from "../../services/purchase-specification-guards";
 
 export async function getNextReceiptNumber(tx?: any): Promise<string> {
-  const db = tx || await getDb();
-  if (!db) return `RCV-${new Date().getFullYear()}-0001`;
-  const year = new Date().getFullYear();
-  const rows = await db.select({ id: warehouseReceipts.id })
-    .from(warehouseReceipts)
-    .where(like(warehouseReceipts.receiptNumber, `RCV-${year}-%`))
-    .orderBy(desc(warehouseReceipts.id))
-    .limit(1);
-  const next = rows.length > 0
-    ? parseInt(rows[0].id.toString()) + 1
-    : 1;
-  return `RCV-${year}-${String(next).padStart(4, "0")}`;
+  return tx ? allocateDocumentNumber(tx, "RCV") : reserveDocumentNumber(await getDb(), "RCV");
 }
 
 export async function getNextInventoryCode(tx?: any): Promise<string> {
@@ -111,13 +97,7 @@ export async function getNextItemBarcode(): Promise<string> {
 }
 
 export async function getNextDeliveryNumber(tx?: any): Promise<string> {
-  const db = tx || await getDb();
-  const year = new Date().getFullYear();
-  if (!db) return `DLV-${year}-0001`;
-  // نُدرج سجلاً جديداً في جدول العداد — قاعدة البيانات تضمن AUTO_INCREMENT فريداً حتى مع الطلبات المتزامنة
-  const [result] = await db.insert(deliveryNumberCounter).values({ year });
-  const seq = (result as any).insertId as number;
-  return `DLV-${year}-${String(seq).padStart(4, "0")}`;
+  return tx ? allocateDocumentNumber(tx, "DLV") : reserveDocumentNumber(await getDb(), "DLV");
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -126,20 +106,13 @@ export async function getNextDeliveryNumber(tx?: any): Promise<string> {
 // ═══════════════════════════════════════════════════════════════
 
 // 1) توليد رقم عملية الاستبعاد التسلسلي عبر نفس writer الخاص بالعملية.
-// AUTO_INCREMENT قد يترك gap عند rollback، لكنه لا يعيد استخدام رقم محجوز.
+
 async function generateDisposalNumberWith(writer: any): Promise<string> {
-  const year = new Date().getFullYear();
-  const [result] = await writer.insert(disposalNumberCounter).values({ year });
-  const seq = Number((result as any).insertId);
-  if (!seq) throw new Error("تعذر توليد رقم عملية الاستبعاد");
-  return `DO-${year}-${String(seq).padStart(6, "0")}`;
+  return allocateDocumentNumber(writer, "DO");
 }
 
 export async function generateDisposalNumber(): Promise<string> {
-  const db = await getDb();
-  const year = new Date().getFullYear();
-  if (!db) return `DO-${year}-000001`;
-  return generateDisposalNumberWith(db);
+  return reserveDocumentNumber(await getDb(), "DO");
 }
 
 // 2) تنفيذ حركات المخزون الفعلية لعملية استبعاد موجودة بالقاعدة.
@@ -494,18 +467,7 @@ export async function getDisposalById(id: number) {
 }
 
 export async function getNextReturnNumber(tx?: any): Promise<string> {
-  const db = tx || await getDb();
-  if (!db) return `RTN-${new Date().getFullYear()}-0001`;
-  const year = new Date().getFullYear();
-  const rows = await db.select({ id: warehouseReturns.id })
-    .from(warehouseReturns)
-    .where(like(warehouseReturns.returnNumber, `RTN-${year}-%`))
-    .orderBy(desc(warehouseReturns.id))
-    .limit(1);
-  const next = rows.length > 0
-    ? parseInt(rows[0].id.toString()) + 1
-    : 1;
-  return `RTN-${year}-${String(next).padStart(4, "0")}`;
+  return tx ? allocateDocumentNumber(tx, "RTN") : reserveDocumentNumber(await getDb(), "RTN");
 }
 
 export async function createWarehouseReceipt(data: InsertWarehouseReceipt) {

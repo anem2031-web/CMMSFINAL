@@ -1,3 +1,4 @@
+import { reservationExhausted } from "@shared/document-save";
 import SeniorLinkedPurchaseOrder from "@/components/purchase/SeniorLinkedPurchaseOrder";
 import { SupplyWaitProvider, SupplyWaitExplanation } from "@/components/purchase/SupplyWaitExplanation";
 import { isDelegateRole } from "@shared/roles";
@@ -708,7 +709,7 @@ const visibleItems = useMemo(() => {
     if (!/PM V2/i.test(noteText)) return null;
     const requestMatch = noteText.match(/طلب مواد\s*#(\d+)\s*\/\s*بند\s*#(\d+)/);
     if (!requestMatch) return null;
-    const taskMatch = noteText.match(/PMV2-[A-Z0-9-]+/i);
+    const taskMatch = noteText.match(/\b(?:PMV2-[A-Z0-9-]+|PM-\d{2}-\d{3,10})\b/i);
     return {
       requestId: Number(requestMatch[1]),
       requestItemId: Number(requestMatch[2]),
@@ -813,7 +814,11 @@ const visibleItems = useMemo(() => {
                 className="gap-2"
               >
                 {submitDraftMut.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShoppingCart className="w-4 h-4" />}
-                {t.purchaseOrders.submitForReview}
+                {submitDraftMut.isPending
+                  ? (language === "ar" ? "جارٍ الحفظ، يرجى الانتظار" : language === "ur" ? "محفوظ کیا جا رہا ہے" : "Saving, please wait")
+                  : submitDraftMut.error?.message === reservationExhausted
+                    ? (language === "ar" ? "إعادة المحاولة" : language === "ur" ? "دوبارہ کوشش کریں" : "Retry")
+                    : t.purchaseOrders.submitForReview}
               </Button>
             </>
           )}

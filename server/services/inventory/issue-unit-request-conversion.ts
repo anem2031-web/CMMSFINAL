@@ -220,7 +220,7 @@ export async function planIssueUnitRequests(
       }
     }
 
-    const routeRows = await readRows<Pmv2Route>(db, sql`SELECT a.id,a.note,a.taskItemId,t.taskNumber AS reference,team.warehouseId
+    const routeRows = await readRows<Pmv2Route>(db, sql`SELECT a.id,a.note,a.taskItemId,COALESCE(t.displayNumber,t.taskNumber) AS reference,team.warehouseId
       FROM pmv2_item_actions a JOIN pmv2_task_items i ON i.id=a.taskItemId JOIN pmv2_tasks t ON t.id=i.taskId
       JOIN pmv2_teams team ON team.id=t.teamId
       WHERE a.action='material_route_decision' AND i.status='waiting_material' AND i.result='needs_material' AND t.status<>'cancelled'

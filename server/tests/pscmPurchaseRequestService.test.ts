@@ -236,7 +236,7 @@ describe("annual official PR sequence", () => {
   it("gives independent requests distinct numbers under serialized writes", async () => {
     const numbers = await Promise.all(Array.from({ length: 12 }, () => reserve("2027-01-01T00:00:00Z")));
     expect(new Set(numbers).size).toBe(12);
-    expect(numbers[11]).toBe("PR-2027-0012");
+    expect(numbers[11]).toBe("PR-27-012");
   });
   it("starts at Riyadh midnight without modifying old global PRs, ignores drafts and skips occupied and deleted legacy numbers", async () => {
     data.sqlite.exec(`
@@ -244,20 +244,20 @@ describe("annual official PR sequence", () => {
       INSERT INTO purchase_orders (poNumber) VALUES ('PR-2027-690523'),('PR-2027-0003'),('DFT-2027-0001');
     `);
     const midnight = "2026-12-31T21:00:00Z";
-    expect(await reserve("2026-12-31T20:59:59.999Z")).toBe("PR-2026-0002");
-    expect(await reserve(midnight)).toBe("PR-2027-0001");
-    expect(await reserve(midnight)).toBe("PR-2027-0004");
-    expect(await reserve("2027-12-31T21:00:00Z")).toBe("PR-2028-0001");
+    expect(await reserve("2026-12-31T20:59:59.999Z")).toBe("PR-26-002");
+    expect(await reserve(midnight)).toBe("PR-27-001");
+    expect(await reserve(midnight)).toBe("PR-27-004");
+    expect(await reserve("2027-12-31T21:00:00Z")).toBe("PR-28-001");
     expect(count("purchase_order_number_counter")).toBe(3);
     expect(data.sqlite.prepare("SELECT poNumber FROM purchase_orders WHERE poNumber='PR-2027-690523'").get()).toBeTruthy();
   });
   it("expands past 9999, skips the legacy high number and never derives the counter from the remaining orders", async () => {
     data.sqlite.exec("INSERT INTO purchase_order_year_sequences VALUES(2027,9999)");
     const date = "2027-01-02T12:00:00Z";
-    expect(await reserve(date)).toBe("PR-2027-10000");
+    expect(await reserve(date)).toBe("PR-27-10000");
     data.sqlite.exec("UPDATE purchase_order_year_sequences SET lastNumber=690522; INSERT INTO purchase_order_number_counter VALUES(690523,2027)");
-    expect(await reserve(date)).toBe("PR-2027-690524");
-    expect(await reserve(date)).toBe("PR-2027-690525");
+    expect(await reserve(date)).toBe("PR-27-690524");
+    expect(await reserve(date)).toBe("PR-27-690525");
   });
   it("rolls back a failed order and does not issue a fallback when the new table is missing", async () => {
     data.sqlite.exec("CREATE TRIGGER bad BEFORE INSERT ON purchase_order_items BEGIN SELECT RAISE(ABORT,'item failed'); END");
@@ -265,7 +265,7 @@ describe("annual official PR sequence", () => {
     expect(count("purchase_order_year_sequences")).toBe(0);
     expect(count("purchase_orders")).toBe(0);
     data.sqlite.exec("DROP TRIGGER bad");
-    expect((await send()).purchaseRequestNumber).toBe("PR-2026-0001");
+    expect((await send()).purchaseRequestNumber).toBe("PR-26-001");
     data.sqlite.exec("DROP TABLE purchase_order_year_sequences");
     await expect(reserve("2027-01-01T03:00:00Z")).rejects.toThrow();
   });
@@ -277,7 +277,7 @@ describe("PSCM approved purchase transaction", () => {
     const [first, repeat] = await Promise.all([send(payload), send(payload)]);
     expect(first).toEqual({
       purchaseRequestId: 1,
-      purchaseRequestNumber: "PR-2026-0001",
+      purchaseRequestNumber: "PR-26-001",
       created: true,
     });
     expect(repeat).toEqual({ ...first, created: false });
@@ -389,7 +389,7 @@ describe("PSCM approved purchase transaction", () => {
     data.sqlite.exec("UPDATE catalog_items SET isActive=0");
     await expect(send()).resolves.toMatchObject({
       created: false,
-      purchaseRequestNumber: "PR-2026-0001",
+      purchaseRequestNumber: "PR-26-001",
     });
     const conflicting = rawPayload();
     conflicting.source.requisitionId += 1;

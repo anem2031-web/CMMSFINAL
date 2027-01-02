@@ -1,3 +1,4 @@
+import { annualSuffix } from "../document-numbering.ts";
 import { sql, type SQL } from "drizzle-orm";
 import { riyadhTime } from "../timestamp-audit/clock.ts";
 
@@ -16,16 +17,16 @@ export async function writeOne(tx: CustodyTx, query: SQL) {
   return Number(result.insertId);
 }
 
-function formatCode(delegateCode: number, number: number, yearPart: string) {
+function formatCode(delegateCode: number, number: number, year?: number) {
   for (const n of [delegateCode, number]) {
     if (!Number.isSafeInteger(n) || n <= 0 || n > 4294967295) throw new Error("رقم تسلسل العهدة غير صالح.");
   }
-  return "D" + String(delegateCode).padStart(2, "0") + "-" + yearPart + String(number).padStart(3, "0");
+  return "D" + String(delegateCode).padStart(2, "0") + "-" + (year === undefined ? String(number).padStart(3, "0") : annualSuffix(year, number));
 }
 
 export function statementCode(delegateCode: number, year: number, number: number) {
   if (!Number.isInteger(year) || year < 1000 || year > 9999) throw new Error("سنة كشف العهدة غير صالحة.");
-  return formatCode(delegateCode, number, String(year).slice(-2) + "-");
+  return formatCode(delegateCode, number, year);
 }
 
 // Only called in the issuing transaction, after locking the delegate's user row.
@@ -42,7 +43,7 @@ export async function allocateNumber(tx: CustodyTx, delegateId: number, now: str
     // Existing statements keep their original code and occupy their sequence in the issue year.
     if (!latest || latest.statementNumber !== counter.lastNumber ||
         (latest.statementCode !== statementCode(counter.delegateCode, latest.statementYear, counter.lastNumber) &&
-         latest.statementCode !== formatCode(counter.delegateCode, counter.lastNumber, "")))
+         latest.statementCode !== formatCode(counter.delegateCode, counter.lastNumber)))
       throw new Error("تسلسل المندوب لا يطابق آخر كشف صادر. راجع الترقيم.");
     if (year < latest.statementYear) throw new Error("سنة الإصدار أقدم من آخر كشف للمندوب. راجع توقيت الخادم.");
     const number = year === latest.statementYear ? counter.lastNumber + 1 : 1;

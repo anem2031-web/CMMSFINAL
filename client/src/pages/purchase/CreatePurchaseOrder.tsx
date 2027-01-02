@@ -1,3 +1,4 @@
+import { reservationExhausted, reservationRepeated } from "@shared/document-save";
 import { trpc } from "@/lib/trpc";
 import { CatalogPickerDialog } from "@/components/catalog/CatalogPickerDialog";
 import { CatalogItemCreateDialog } from "@/components/catalog/ItemsManager";
@@ -266,6 +267,7 @@ export default function CreatePurchaseOrder() {
       return;
     }
 
+    if (message === reservationExhausted || message === reservationRepeated) { toast.error(message); return; }
     const localized = localizeApiError(message, language);
     toast.error(
       looksLikeRawValidationError(message) || looksLikeRawValidationError(localized)
@@ -274,6 +276,16 @@ export default function CreatePurchaseOrder() {
     );
   };
 
+
+  function saveError(error: { message: string; data?: unknown }) {
+    if (!error.data) {
+      toast.error(language === "ar" ? "تعذّر التأكد من نتيجة الحفظ. راجع قائمة الطلبات قبل تغيير البيانات أو إنشاء طلب جديد."
+        : language === "ur" ? "محفوظ ہونے کی تصدیق نہیں ہوئی۔ نیا آرڈر بنانے سے پہلے فہرست دیکھیں۔"
+        : "Save status unknown. Check the order list before changing the data or creating a new order.");
+      return;
+    }
+    handlePurchaseMutationError(error.message);
+  }
 
   const createMut = trpc.purchaseOrders.create.useMutation({
     onSuccess: async (data) => {
@@ -284,7 +296,7 @@ export default function CreatePurchaseOrder() {
       );
       setLocation(`/purchase-orders/${data.id}`);
     },
-    onError: (err) => handlePurchaseMutationError(err.message),
+    onError: saveError,
   });
 
   const saveDraftMut = trpc.purchaseOrders.saveDraft.useMutation({
@@ -292,7 +304,7 @@ export default function CreatePurchaseOrder() {
       toast.success(`${t.purchaseOrders.saveDraft} — ${data.poNumber}`);
       setLocation(`/purchase-orders/${data.id}`);
     },
-    onError: (err) => handlePurchaseMutationError(err.message),
+    onError: saveError,
   });
 
   const updateDraftMut = trpc.purchaseOrders.updateDraft.useMutation({
@@ -678,7 +690,11 @@ const handleCatalogSelect = (catalogItem: any) => {
     });
   };
 
+  const savingLabel = language === "ar" ? "جارٍ الحفظ، يرجى الانتظار" : language === "ur" ? "محفوظ کیا جا رہا ہے" : "Saving, please wait";
+  const retryLabel = language === "ar" ? "إعادة المحاولة" : language === "ur" ? "دوبارہ کوشش کریں" : "Retry";
+  const busy = createMut.isPending || saveDraftMut.isPending;
   const handleSaveDraft = () => {
+    if (busy) return;
     if (isTicketMaterial || isReturnReplacement) return;
     if (!validatePurchaseForm(false)) return;
     if (!validateMaterialLinkedPurchase()) return;
@@ -691,6 +707,7 @@ const handleCatalogSelect = (catalogItem: any) => {
   };
 
   const handleSubmit = () => {
+    if (busy) return;
     if (!validatePurchaseForm()) return;
     if (!validateMaterialLinkedPurchase()) return;
     if (isLinkedTicketActionBlocked) {
@@ -1237,7 +1254,7 @@ const handleCatalogSelect = (catalogItem: any) => {
                   {saveDraftMut.isPending
                     ? <Loader2 className="w-4 h-4 animate-spin" />
                     : <BookOpen className="w-4 h-4" />}
-                  {t.purchaseOrders.saveDraft}
+                  {saveDraftMut.isPending ? savingLabel : saveDraftMut.error?.message === reservationExhausted ? retryLabel : t.purchaseOrders.saveDraft}
                 </Button>
               )}
               <Button
@@ -1249,7 +1266,7 @@ const handleCatalogSelect = (catalogItem: any) => {
                 {createMut.isPending
                   ? <Loader2 className="w-4 h-4 animate-spin" />
                   : <ShoppingCart className="w-4 h-4" />}
-                {t.common.submit}
+                {createMut.isPending ? savingLabel : createMut.error?.message === reservationExhausted ? retryLabel : t.common.submit}
               </Button>
             </div>
             )}

@@ -1,3 +1,4 @@
+import { documentSaveFeedback } from "@/lib/document-save-feedback";
 import { trpc } from "@/lib/trpc";
 import { UNAUTHED_ERR_MSG } from '@shared/const';
 
@@ -54,6 +55,7 @@ queryClient.getMutationCache().subscribe(event => {
 const trpcClient = trpc.createClient({
   links: [
     observerReadOnlyLink(() => queryClient.getQueryData<{role:string}>(getQueryKey(trpc.auth.me, undefined, "query"))?.role),
+    documentSaveFeedback,
     createReadTransport(),
   ],
 });

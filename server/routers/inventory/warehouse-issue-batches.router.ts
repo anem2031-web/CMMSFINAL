@@ -127,7 +127,7 @@ async function getPmv2WarehouseIssueContext(purchaseOrderItemId?: number | null)
     SELECT
       link.materialRequestItemId,
       taskItem.id AS taskItemId,
-      task.taskNumber,
+      COALESCE(task.displayNumber,task.taskNumber) AS taskNumber,
       target.siteId,
       target.sectionId,
       target.assetId

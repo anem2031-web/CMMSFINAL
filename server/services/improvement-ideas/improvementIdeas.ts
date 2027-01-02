@@ -1,3 +1,4 @@
+import { reserveDocumentNumber } from "../document-numbering";
 // ============================================================
 // مركز التحسين والتطوير — وصول قاعدة البيانات
 // ملف منفصل عن db.ts (نفس نمط translationEngine.ts) لسهولة المراجعة والصيانة
@@ -7,29 +8,9 @@ import { alias } from "drizzle-orm/mysql-core";
 import { getDb } from "../../_core/db";
 import { improvementIdeas, users, sites, sections, assets, tickets, purchaseOrders } from "../../../drizzle/schema";
 
-// ─── توليد رقم الطلب التالي (مثال: IMP-2026-00001) ────────────────────────
+// ─── توليد رقم الطلب التالي (مثال: IMP-27-001) ────────────────────────
 export async function getNextImprovementIdeaNumber() {
-  const db = await getDb();
-  if (!db) return "IMP-2026-00001";
-
-  const year = new Date().getFullYear();
-  const prefix = `IMP-${year}-`;
-
-  const last = await db
-    .select({ requestNumber: improvementIdeas.requestNumber })
-    .from(improvementIdeas)
-    .where(like(improvementIdeas.requestNumber, `${prefix}%`))
-    .orderBy(desc(improvementIdeas.requestNumber))
-    .limit(1);
-
-  let nextNum = 1;
-  if (last && last.length > 0) {
-    const parts = last[0].requestNumber.split("-");
-    const lastNumStr = parts[parts.length - 1];
-    const lastNum = parseInt(lastNumStr || "0", 10);
-    if (!isNaN(lastNum)) nextNum = lastNum + 1;
-  }
-  return `${prefix}${String(nextNum).padStart(5, "0")}`;
+  return reserveDocumentNumber(await getDb(), "IMP");
 }
 
 // ─── إنشاء فكرة جديدة ──────────────────────────────────────────────────

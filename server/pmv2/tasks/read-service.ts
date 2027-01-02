@@ -1,3 +1,4 @@
+import { pmv2TaskReference } from "../task-number";
 import { and, asc, desc, eq, gte, like, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import {
   assets,
@@ -66,6 +67,7 @@ function buildTaskWhere(filters: Pmv2TaskListFilters) {
     const pattern = `%${search}%`;
     conditions.push(or(
       like(pmv2Tasks.taskNumber, pattern),
+      like(pmv2Tasks.displayNumber, pattern),
       like(pmv2Teams.code, pattern),
       like(pmv2Checklists.name, pattern),
       like(sites.name, pattern),
@@ -80,7 +82,7 @@ function taskBaseSelect(db: Awaited<ReturnType<typeof requireDb>>) {
   return db
     .select({
       id: pmv2Tasks.id,
-      taskNumber: pmv2Tasks.taskNumber,
+      taskNumber: pmv2TaskReference,
       dueDate: pmv2Tasks.dueDate,
       status: pmv2Tasks.status,
       programId: pmv2Tasks.programId,

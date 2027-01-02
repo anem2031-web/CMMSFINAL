@@ -9,7 +9,7 @@ export const operationalIssuesRouter = createOperationalIssuesRouter({
   resolveLot: input => db.resolveWarehouseIssueLot(input),
   returnDelivery: (tx, input) => db.createRecipientWarehouseReturn(input, tx),
   purchaseDraft: {
-    nextNumber: () => db.getNextDraftNumber(),
+    nextNumber: tx => db.getNextDraftNumber(tx),
     create: (tx, header) => db.createPurchaseOrder(header, tx),
     createItems: (tx, items) => db.createPOItems(items, tx),
     validateUnit: async unit => {

@@ -76,6 +76,16 @@ beforeEach(() => {
 afterEach(() => f.close());
 
 describe("existing warehouse documents grouped by actual issue source", () => {
+  it("finds a PM delivery and batch by either number and only prints the annual reference", async () => {
+    f.memory.exec("UPDATE pmv2_tasks SET taskNumber='PMV2-20270102-P3-T4',displayNumber='PM-27-001' WHERE id=3");
+    f.insert("warehouse_returns", { id: 9, sourceDeliveryDocumentId: 300 });
+    f.insert("return_documents", { id: 9, returnId: 9, returnNumber: "RTN-9", createdAt: "2026-11-09" });
+    for (const search of ["pm-27-001", "PMV2-20270102-P3-T4"]) {
+      const result = await page("pmv2", { search });
+      expect(result.rows.map(row => row.number)).toEqual(["RTN-9", "WIS-7", "DLV-300"]);
+      expect(result.rows.map(row => row.referenceNumber)).toEqual(["PM-27-001", "PM-27-001", "PM-27-001"]);
+    }
+  });
   it("matches PSCM task issues and their returns through confirmed links, not names or unrelated batches", async () => {
     f.insert("warehouse_returns", { id: 8, sourceDeliveryDocumentId: 800 });
     f.insert("return_documents", { id: 8, returnId: 8, returnNumber: "RTN-8", createdAt: "2026-11-09" });

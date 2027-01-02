@@ -16,7 +16,7 @@ describe("Main Phase 5 / 5.1 — Disposal atomic posting and valuation protectio
     const block = disposalBlock();
 
     expect(block).toContain("async function generateDisposalNumberWith(writer: any)");
-    expect(block).toContain("await writer.insert(disposalNumberCounter)");
+    expect(block).toContain('allocateDocumentNumber(writer, "DO")');
     expect(block).toContain("const operationNumber = await generateDisposalNumberWith(tx)");
     expect(block).not.toContain("const operationNumber = await generateDisposalNumber();");
   });

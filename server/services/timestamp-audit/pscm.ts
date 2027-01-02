@@ -11,7 +11,7 @@ const draftReference = z
 const deliveryReference = z
   .string()
   .max(120)
-  .regex(/^DLV-\d{4}-\d{4,}$/);
+  .regex(/^DLV-(?:\d{4}-\d{4,}|\d{2}-\d{3,10})$/);
 export const pscmRules = {
   "pscmDraftPricing.price": {
     entityType: "pscm_draft_pricing",
